@@ -2,8 +2,8 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -20,9 +20,10 @@ jobs:
         with:
           name: Nabbed
           path: out/Nabbed.exe
-  # Pushing a tag like v0.7.0 makes a draft release. Nothing is public until someone publishes it.
+  # Actions > Build > Run workflow makes a draft release for the version in version.h.
+  # Nothing is public, and no tag exists, until someone publishes the draft.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -33,8 +34,9 @@ jobs:
         with:
           name: Nabbed
           path: out
-      - name: Check the version matches the tag
-        run: grep -q "\"${GITHUB_REF_NAME#v}\"" version.h
-      - run: gh release create "$GITHUB_REF_NAME" out/Nabbed.exe --draft --title "Nabbed ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.md
+      - name: Make the draft release
+        run: |
+          V=$(sed -n 's/.*NABBED_VERSION "\(.*\)".*/\1/p' version.h)
+          gh release create "v$V" out/Nabbed.exe --draft --target "$GITHUB_SHA" --title "Nabbed $V" --notes-file RELEASE_NOTES.md
         env:
           GH_TOKEN: ${{ github.token }}
