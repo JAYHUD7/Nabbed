@@ -81,7 +81,7 @@ namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* arg
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
 namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Snap> showing(); }
-namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool keyOk[kKeys], armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; }
+namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool keyOk[kKeys], armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; extern std::atomic<bool> relocating; }
 #ifdef NABBED_DEVBUILD
 namespace library { int script(const wchar_t* file); }
 namespace media { void sample(const std::wstring& file, int kind, double secs, int W, int H, int fps); bool rawStream(const std::wstring& in, const std::wstring& out); void first(const std::wstring& file); }
