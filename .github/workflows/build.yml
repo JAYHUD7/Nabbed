@@ -1,0 +1,40 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++ mingw-w64 zip
+      - name: Test
+        run: g++ -std=c++17 -O2 -fsanitize=address,undefined tests/logic.cpp -o logic && ./logic
+      - name: Build
+        run: NABBED_REPO="$GITHUB_REPOSITORY" bash b.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nabbed
+          path: out/Nabbed.exe
+  # Pushing a tag like v0.7.0 makes a draft release. Nothing is public until someone publishes it.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nabbed
+          path: out
+      - name: Check the version matches the tag
+        run: grep -q "\"${GITHUB_REF_NAME#v}\"" version.h
+      - run: gh release create "$GITHUB_REF_NAME" out/Nabbed.exe --draft --title "Nabbed ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.md
+        env:
+          GH_TOKEN: ${{ github.token }}

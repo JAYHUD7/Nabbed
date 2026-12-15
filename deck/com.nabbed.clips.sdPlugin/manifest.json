@@ -1,0 +1,112 @@
+{
+  "Name": "Nabbed",
+  "Author": "Nabbed",
+  "UUID": "com.nabbed.clips",
+  "Version": "0.1.0.0",
+  "Description": "Save clips and replay the last 15 seconds without touching your keyboard.",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.4"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "CodePath": "nabbed-deck.exe",
+  "CodePathWin": "nabbed-deck.exe",
+  "Icon": "img/plugin",
+  "Category": "Nabbed",
+  "CategoryIcon": "img/category",
+  "Actions": [
+    {
+      "UUID": "com.nabbed.clips.save",
+      "Name": "Save clip",
+      "Tooltip": "Keep what just happened",
+      "Icon": "img/save-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/save",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "img/save-off",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.nabbed.clips.replay",
+      "Name": "Instant replay",
+      "Tooltip": "Play the last 15 seconds in the corner",
+      "Icon": "img/replay-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/replay",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "img/replay-off",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.nabbed.clips.pause",
+      "Name": "Pause",
+      "Tooltip": "Stop or start Nabbed",
+      "Icon": "img/pause-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/pause",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "img/resume",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.nabbed.clips.open",
+      "Name": "Open clips",
+      "Tooltip": "Show your clips",
+      "Icon": "img/open-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/open",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    }
+  ],
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json"
+}

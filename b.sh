@@ -1,0 +1,9 @@
+#!/bin/bash
+# Builds Nabbed on Linux with mingw-w64. Pass file names to rebuild only those, for example: bash b.sh ui library
+set -e; cd "$(dirname "$0")"; T=x86_64-w64-mingw32; CXX=$(command -v $T-g++-posix || command -v $T-g++); O=${O:-obj}; mkdir -p "$O" out
+F="-std=c++17 -Os -municode -Wall -Wno-unknown-pragmas -Wno-misleading-indentation -Wno-format -ffunction-sections -fdata-sections ${NABBED_REPO:+-DNABBED_REPO=\"$NABBED_REPO\"} $EXTRA"
+P=com.nabbed.clips; if [ ! -f out/$P.streamDeckPlugin ] || [ deck/deck.cpp -nt out/$P.streamDeckPlugin ]; then rm -rf "$O/deck"; mkdir "$O/deck"; cp -r deck/$P.sdPlugin "$O/deck/"; $CXX -std=c++17 -Os -municode -mwindows -static -s deck/deck.cpp -o "$O/deck/$P.sdPlugin/nabbed-deck.exe" -lwinhttp -lshell32 -ladvapi32; (cd "$O/deck"; rm -f p.zip; zip -qr p.zip $P.sdPlugin); mv "$O/deck/p.zip" out/$P.streamDeckPlugin; fi
+pids=(); for f in ${@:-engine media ui library ocr feeds setup phone}; do $CXX $F -c $f.cpp -o "$O/$f.o" & pids+=($!); done; for p in "${pids[@]}"; do wait $p; done
+$T-windres app.rc "$O/res.o"
+$CXX -municode -mwindows -static -s -Wl,--gc-sections "$O"/{engine,media,ui,library,ocr,feeds,setup,phone,res}.o -o out/Nabbed.exe -ld3d11 -ldxgi -lmfplat -lmfreadwrite -lmfuuid -lmf -lole32 -loleaut32 -lshell32 -lshlwapi -luser32 -lgdi32 -ladvapi32 -lversion -ld2d1 -ldwrite -ldwmapi -lwindowscodecs -luuid -lksuser -lmsimg32 -lcomdlg32 -lavrt -lwinhttp -lws2_32 -lbcrypt
+ls -la out/Nabbed.exe

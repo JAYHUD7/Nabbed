@@ -1,0 +1,90 @@
+#pragma once
+#ifndef UNICODE
+#define UNICODE
+#endif
+#define _UNICODE
+#undef WINVER
+#undef _WIN32_WINNT
+#define WINVER 0x0A00
+#define _WIN32_WINNT 0x0A00
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <algorithm>
+#include <atomic>
+#include <deque>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include "mux.h"
+#include "cut.h"
+
+template <class T> struct Com {
+  T* p = nullptr; Com() {} Com(const Com& o) : p(o.p) { if (p) p->AddRef(); } Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; } ~Com() { reset(); }
+  Com& operator=(const Com& o) { if (o.p) o.p->AddRef(); reset(); p = o.p; return *this; }
+  Com& operator=(Com&& o) noexcept { if (this != std::addressof(o)) { reset(); p = o.p; o.p = nullptr; } return *this; }
+  void reset() { if (p) { auto q = p; p = nullptr; q->Release(); } }
+  T** operator&() { reset(); return &p; } T* operator->() const { return p; } operator T*() const { return p; }
+  template <class U> HRESULT as(Com<U>& o) const { return p ? p->QueryInterface(__uuidof(U), (void**)&o) : E_POINTER; }
+};
+
+struct Settings {
+  int seconds = 15, quality = 1, corner = 1, res = 1080, fps = 60;   // quality 0 small, 1 balanced, 2 best; corner TL TR BL BR
+  bool updates = true, ready = true, welcomed = false, portable = false; bool mic = false, dot = true, av1 = false, autostart = false;
+  UINT saveMod = MOD_ALT, saveKey = 'C', playMod = MOD_ALT, playKey = 'X';
+  bool autoMe = false, autoFriends = false, autoGame = false; int picky = 0, packs = 0, tail = 5;   // what may be clipped without a key press: nothing, unless chosen
+  std::wstring words, me;                              // your own on-screen triggers ("a|b + c"), and your name in games
+  std::wstring sound;                                  // output to record; empty = choose automatically
+  std::wstring ignore;                                 // extra exe names, comma separated
+};
+extern Settings cfg;
+void loadSettings(); void saveSettings();
+std::wstring dataDir(), clipsDir();
+int bitrateOf(const Settings&, int w = 0, int h = 0, int fps = 0);
+std::wstring logText();
+void logf(const char* f, ...);
+int64_t now100();
+
+namespace engine {
+struct Snap { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; int codec = 0; std::vector<int16_t> pcm, own, voice; std::wstring game; };
+void start(); void stop();
+extern std::atomic<bool> paused, active, software, guarded, adminGame;   // guarded: the game has anti-cheat, so nothing is drawn on screen
+     // active: buffering a game right now
+std::wstring game();
+bool snapshot(int seconds, Snap& out);
+bool saveClip(std::shared_ptr<Snap> given = nullptr);
+void moment(const std::wstring& name, double wait = 0, double back = 0);      // something worth keeping just happened
+int triggers(const std::string& game); bool chosen(const std::string& id); void setTriggers(const std::string& game, int mask); int playing();   // which of the 20 known games is running, or -1
+extern std::atomic<int> screenHz;
+std::map<std::wstring, bool> games(); void setGame(const std::wstring&, bool on); void loadGames(); extern std::atomic<int> saved; std::wstring format(); double held(); bool levels(float* out, int n, double secs); bool away(); std::wstring soundName(); void setSound(const std::wstring&); void setWords(const std::wstring& words, const std::wstring& me); extern std::atomic<bool> noReader; bool anyAuto(); std::vector<std::pair<std::wstring, std::wstring>> soundOutputs();                                       // returns right away; posts WM_APP_SAVED when written
+Bytes toMp4(const Snap&, bool audio);
+}
+namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool on); extern std::atomic<int> heard; }   // official live match data
+namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void getUpdate(); bool deck(); extern std::atomic<int> update, percent; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed
+namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
+namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); }
+namespace replay { void toggle(); void dot(bool ok); std::shared_ptr<engine::Snap> showing(); }
+namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool saveOk, playOk, armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; }
+namespace media {
+bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool canPlay(int codec); bool canRecordAv1();
+struct Player { Player(const std::wstring& file, int boxW, int boxH, bool sound); ~Player(); bool latest(std::vector<uint8_t>& px, int& w, int& h, uint64_t& seq); double pos(); void pause(bool); bool paused(); void seek(double); void range(double from, double to); void pace(double speed, double volume); std::atomic<double> dur{0}; std::atomic<bool> failed{false}; struct I; I* i; };
+bool shrink(const std::wstring& in, const std::wstring& out, double secs, int64_t maxBytes);
+struct Edit { double from = 0, to = 0, speed = 1, volume = 1; bool tall = false; int64_t maxBytes = 0; };   // maxBytes: shrink to fit, 0 = keep the quality
+bool render(const std::wstring& in, const std::wstring& out, const Edit&, std::atomic<int>* percent = nullptr);
+// the editor
+struct Bank { std::mutex m; std::map<std::wstring, cut::Pcm> v; void load(const std::wstring&, double most, std::atomic<bool>* stop); cut::Pcm peek(const std::wstring&); };   // decoded sound, shared by everything that needs it
+struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const std::wstring& file); void strip(const std::wstring& file, int want, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&, int, int)> got);
+struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; };   // at: time in the clip. T: time in the edit
+struct Reel { Reel(const cut::Project&, std::shared_ptr<Bank>, int boxW, int boxH); ~Reel(); void set(const cut::Project&); void seek(double); void play(bool); bool playing(); double pos(); bool shot(std::shared_ptr<Frame>& now, std::shared_ptr<Frame>& next); std::atomic<bool> failed{false}; struct I; I* i; };
+bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop);
+void play(const engine::Snap&, HWND w, std::atomic<bool>& quit, std::function<void(const uint8_t*, int, int)> frame, int fw, int fh);
+}
+extern HWND hMain;
+constexpr UINT WM_APP_SAVED = WM_APP + 1, WM_APP_TRAY = WM_APP + 2, WM_APP_OPEN = WM_APP + 3, WM_APP_THUMB = WM_APP + 4, WM_APP_DECK = WM_APP + 10, WM_APP_STATUS = WM_APP + 11;

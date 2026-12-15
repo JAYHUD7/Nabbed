@@ -1,0 +1,9 @@
+name: Idea or feedback
+description: Something you'd like, or anything you think about Nabbed
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: What's on your mind?
+    validations:
+      required: true

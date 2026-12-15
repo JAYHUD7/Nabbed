@@ -1,0 +1,19 @@
+name: Something's wrong
+description: A bug, a missed trigger, or anything that doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: If a trigger missed, include the game and the exact words it showed on screen.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Graphics card
+      placeholder: RTX 3060, RX 6700 XT, Intel Arc...
+  - type: textarea
+    attributes:
+      label: Log
+      description: In Nabbed, go to Settings, then Copy log, and paste it here. It can include the names of your games and apps, so have a look first.
+      render: text

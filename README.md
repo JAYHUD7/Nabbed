@@ -1,0 +1,117 @@
+<div align="center">
+
+# Nabbed
+
+**Your best plays, saved quietly and ready to post.**
+
+A simple, light game clipper for Windows. It turns your clips into TikToks and Shorts.
+
+[Download](../../releases/latest) · [Suggest something](../../issues/new?template=idea.yml) · [Report a problem](../../issues/new?template=problem.yml)
+
+![The Clips page, with finished edits waiting at the top](docs/clips.png)
+
+</div>
+
+I wanted to make a game clipper that's simple but actually useful. Nabbed is a **work in progress**, and I'd love your suggestions and feedback. Good or bad, [tell me what you think](../../issues/new?template=idea.yml).
+
+## What it does
+
+- **Saves the last 15, 30 or 60 seconds** when you press a key (Alt + C).
+- **Saves big plays by itself.** There are triggers made for 20 competitive games, and you can add your own words for any other game.
+- **Gets edits ready for you.** After you play, your best moments are waiting as vertical videos, plus a highlights reel.
+- **Has a real editor.** Zoom out in vertical, split the screen, punch in, slow down, add text and music, and cut on the beat.
+- **Sends videos to your phone** with a QR code, over your own Wi-Fi.
+- **Stays out of the way.** No pop-ups while you play, no account, no ads, no watermark.
+- **Works with Stream Deck.** The plugin is built in, under Settings.
+
+![The editor with a vertical video](docs/editor.png)
+
+## Install
+
+1. Download **Nabbed.exe** from the [latest release](../../releases/latest).
+2. Open it and click **Install Nabbed**.
+3. Pick how clips should look and which games you play.
+
+You need 64-bit Windows 10 (version 2004 or newer) or Windows 11.
+
+**Windows will probably warn you** that it doesn't recognize the app. That's because it isn't signed yet. Click **More info**, then **Run anyway**. If you'd rather not trust a download, you can read all the code here and [build it yourself](#build-it-yourself).
+
+## Which games have their own triggers?
+
+| How it knows | Games |
+|---|---|
+| **The game reports it** | Counter-Strike 2, Dota 2, League of Legends, Rocket League |
+| **Reads words on screen** (English only) | Valorant, Fortnite, Call of Duty, Apex Legends, PUBG, Overwatch, Marvel Rivals, Rainbow Six Siege, Battlefield 6, Deadlock, The Finals, Delta Force, EA Sports FC, Street Fighter 6, Tekken 8, Halo Infinite |
+
+Games change their on-screen words often, so some triggers will miss. If one does, [tell me the game and the exact words](../../issues/new?template=problem.yml). It's usually a quick fix.
+
+For Counter-Strike 2, Dota 2 and Rocket League, restart the game once after turning triggers on. Dota 2 also needs `-gamestateintegration` in its Steam launch options.
+
+![Choosing triggers for each game](docs/games.png)
+
+## Is it safe with anti-cheat?
+
+Nabbed is designed to stay away from anything anti-cheat looks for:
+
+- It records the screen the way Windows offers to any app. It doesn't inject into games, read their memory, hook them or install drivers.
+- When it spots anti-cheat, it draws nothing over the game and stops reading the keyboard directly.
+- For Counter-Strike 2, Dota 2 and Rocket League, it adds or changes one settings file so the game shares live stats, which is the method those games provide. It only does this if you turn their triggers on.
+
+No anti-cheat company has reviewed or approved it, so I can't promise anything on their behalf.
+
+## Privacy
+
+Your clips stay on your PC. There's no account and no tracking. Nabbed goes online for one thing: once a day it asks GitHub if there's a new version. You can turn that off in Settings.
+
+Sending to your phone works over your own network. The link is random, works only while the QR code is on screen, and only gives access to that one video.
+
+## What still needs testing
+
+This is early, and so far it has only really been used on one PC. These are the things I most want to hear about:
+
+- How much it affects your FPS, especially when your graphics card is maxed out
+- AMD and Intel graphics cards, and laptops with two graphics chips
+- HDR screens, where colors may look washed out
+- Triggers for the games that read words on screen
+
+When something goes wrong, **Settings > Copy log** gives you a short log to paste into your report.
+
+## Build it yourself
+
+Nabbed is written in C++ and builds on Linux with mingw-w64:
+
+```bash
+sudo apt install g++ mingw-w64 zip
+bash b.sh
+g++ -std=c++17 tests/logic.cpp -o logic && ./logic
+```
+
+The app ends up at `out/Nabbed.exe`. Every release here is built from this code by [GitHub Actions](.github/workflows/build.yml).
+
+<details>
+<summary>Where things are</summary>
+
+| File | What it does |
+|---|---|
+| `engine.cpp` | Recording, triggers, saving clips |
+| `mux.h` | Writes MP4 files |
+| `games.h`, `feeds.cpp`, `words.h` | Triggers for each game |
+| `cut.h` | What an edit is, automatic edits, beat detection |
+| `compose.h`, `reel.h` | Drawing, previewing and saving edits |
+| `library.cpp`, `editor.h`, `ready.h` | Everything you see |
+| `phone.cpp`, `setup.cpp` | Phone transfer, installing, updates |
+| `deck/` | The Stream Deck plugin |
+
+</details>
+
+## Helping out
+
+Ideas, bug reports and code are all welcome. For anything big, open an issue first so we can talk it through.
+
+Nabbed was built with a lot of help from Claude, Anthropic's AI.
+
+## License
+
+[GPL-3.0](LICENSE). You can use it, change it and share it. If you share your own version, its code has to be open too.
+
+The screenshots show made-up demo games. Nabbed isn't affiliated with any of the games or companies mentioned here.
