@@ -1,4 +1,10 @@
-The biggest update so far. Nabbed has a new look and does a lot more, and it's still small and light.
+A quick fix for 0.9.0.
+
+## Fixed
+
+- Videos and screenshots no longer get smeared, stretched edges when the window is a different shape than the picture. This only affected how Nabbed showed them. Your saved clips were always fine
+
+Everything below came with 0.9.0.
 
 ## New
 
