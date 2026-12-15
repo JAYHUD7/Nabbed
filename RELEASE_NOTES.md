@@ -21,6 +21,10 @@ It uses the name you last played with on Steam. If your name is different in a g
 
 Hype edits now add a shake and a boom on the best moment.
 
+## Post to Discord
+
+Set it up once in **Settings**, then choose **Post to Discord** in any clip's menu, or right after you save an edit. Clips over 20 MB are shrunk to fit. You need to be able to manage the server, since it uses a webhook.
+
 ## Good to know
 
 - The kill feed reader has been tested on a handful of real clips so far, in English. If it misses your kills, [tell me](../../issues/new?template=problem.yml)

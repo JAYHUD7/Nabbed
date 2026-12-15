@@ -4,6 +4,7 @@
 #include "../qr.h"
 #include "../feed.h"
 #include "../sfx.h"
+#include "../share.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -63,5 +64,8 @@ int main(int c,char**){ Project p; p.files={L"C:\\a\\x.mp4"}; Part q; q.to=10; p
  // kill feeds
  { using feed::Word; auto row=[](std::vector<std::wstring> v,float y){std::vector<Word> o; float x=10; for(auto&t:v){o.push_back({t,x,y,t.size()*10.f,20}); x+=t.size()*10+30;} return o;}; std::wstring who; auto side=[&](std::vector<std::wstring> v){return feed::side(row(v,0),L"JAYHUD",who);}; OK(side({L"JAYHUD",L"Arbor"})==1&&who==L"ARBOR"); OK(side({L"JAYHUO",L"E",L"Arbor"})==1); OK(side({L"LordAssassin4549",L"JAYHUD"})==-1); OK(side({L"Razor-k",L"$",L"J",L"A",L"Y",L"HUD"})==-1); OK(side({L"JAYHUD",L"+",L"KOLISAN",L"VelvetOrbit"})==1); OK(side({L"SkullMan",L"+",L"JAYHUD",L"myway"})==0); OK(side({L"[ABC]",L"JAYHUD",L"[HighLife]",L"Insan1ty"})==1); OK(side({L"[ABC]JAYHUD",L"Decoy"})==1); OK(side({L"oops!",L"lucia"})==0); OK(side({L"JAYHUD"})==0); OK(feed::side(row({L"al",L"bob"},0),L"al",who)==0);
   feed::Log g; auto both=[&](std::vector<Word> a,std::vector<Word> b){a.insert(a.end(),b.begin(),b.end());return a;}; auto A=row({L"Arbor",L"JAYHUD"},0),B=row({L"JAYHUD",L"Decoy"},40),C=row({L"JAYHUD",L"lucia"},80); for(double t=0;t<12;t+=.25) { std::vector<Word> v; if(t<3) v=A; if(t>=5&&t<9) v=both(v,B); if(t>=6&&t<10) v=both(v,C); if(t==7) v=both(v,row({L"JAYHUD",L"zzqqxxww"},120)); g.see(t,v,L"JAYHUD"); } auto e=g.sure(12); OK(e.size()==2&&e[0].kill&&e[1].kill&&eq(e[0].at,5)&&eq(e[1].at,6)); OK(feed::areaOf(L"Counter-Strike Global Offensive")&&feed::areaOf(L"Call of Duty HQ")&&!feed::areaOf(L"Fallout New Vegas")); }
+ // Discord links: only real webhooks, always tidied to the same form
+ { std::wstring tok(68,L'a'); tok[3]=L'-'; tok[9]=L'_'; std::string want="https://discord.com/api/webhooks/123456789012345678/"+std::string(tok.begin(),tok.end()); std::wstring id=L"/api/webhooks/123456789012345678/"; OK(share::link(L"  https://discord.com"+id+tok+L"\r\n")==want); OK(share::link(L"https://ptb.discord.com/api/v10/webhooks/123456789012345678/"+tok+L"?wait=true")==want); OK(share::link(L"https://discordapp.com"+id+tok+L"/")==want); for(auto&b:{L"http://discord.com"+id+tok,L"https://discord.com.evil.com"+id+tok,L"https://evil.com"+id+tok,L"https://discord.com@evil.com"+id+tok,L"https://discord.com"+id,L"https://discord.com"+id+L"short",L"https://discord.com"+id+tok+L"/../x",L"https://discord.com/api/webhooks/abc/"+tok,L"https://discord.com/api/vx/webhooks/123456789012345678/"+tok,std::wstring(L"hello"),std::wstring()}) OK(share::link(b).empty()); OK(share::fileName("a\"b\r\n.mp4")=="a_b__.mp4"); }
+ { Project a; a.files={L"a"}; Part q; q.to=10; a.parts={q}; a.hits={{L"x",9.9,1,false}}; auto o=a; a.cutAt(5); o=a; a.parts[0].speed=2; a.follow(o); OK(eq(a.hits[0].at,7.4)); }
  if(c>1) for(auto s:{"http://192.168.1.23:51234/k7f3a9","http://10.0.0.5:8080/a","http://192.168.100.200:65535/0123456789abcdef0123456789","hello"}) { auto m=qr::make(s); printf("QR %s\n",s); for(auto&r:m){for(char q:r)putchar(q?'#':'.');putchar('\n');} printf("END\n"); }
  printf("%d checks, %d bad\n",n,bad); return bad; }
