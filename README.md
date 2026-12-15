@@ -66,7 +66,7 @@ No anti-cheat company has reviewed or approved it, so I can't promise anything o
 
 ## Privacy
 
-Your clips stay on your PC. There's no account and no tracking. Nabbed goes online for one thing: once a day it asks GitHub if there's a new version. You can turn that off in Settings.
+Your clips stay on your PC. There's no account and no tracking. Nabbed goes online for one thing: once a day it asks GitHub if there's a new version. You can turn that off in Settings, or check yourself with **Check now**.
 
 Sending to your phone works over your own network. The link is random, works only while the QR code is on screen, and only gives access to that one video.
 

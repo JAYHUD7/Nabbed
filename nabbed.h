@@ -69,7 +69,7 @@ std::map<std::wstring, bool> games(); void setGame(const std::wstring&, bool on)
 Bytes toMp4(const Snap&, bool audio);
 }
 namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool on); extern std::atomic<int> heard; }   // official live match data
-namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void getUpdate(); bool deck(); extern std::atomic<int> update, percent; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed
+namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
 namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(bool ok); std::shared_ptr<engine::Snap> showing(); }
