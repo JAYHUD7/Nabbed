@@ -4,7 +4,7 @@
 namespace talk {
 struct File { const wchar_t* name; const char* sha; int64_t size; };
 static const File kFiles[] = {
-  {L"nabbed-captions.exe", "8e2872304a992ba154c036bb71cb8198d0440bd8db0f1469d71e65461d9455ab", 2114048},
+  {L"nabbed-captions.exe", "ab1a41465b0e2dff792c2f3743f454f509b9236bae92167deeaee925045d1d4b", 2115584},
   {L"speech.bin", "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", 59707625},
   {L"voice.bin", "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf", 885098}};
 static const char* const kFrom = "https://github.com/JAYHUD7/Nabbed/releases/download/captions-1/";
