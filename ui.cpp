@@ -86,10 +86,12 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR cmd, int) {
 #ifdef NABBED_DEVBUILD
-  if (!devHome() || !getenv("NABBED_SCRIPT")) return 2;      // a test build never runs as the real app
+  if (!devHome() || !(getenv("NABBED_SCRIPT") || getenv("NABBED_DEMO"))) return 2;      // a test build never runs as the real app
 #endif
   hInst = hi; CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); { int r = setup::begin(cmd); if (r >= 0) return r; } loadSettings(); logf("Nabbed " NABBED_VERSION ", %dp %d fps quality %d av1 %d, %d s clips", cfg.res, cfg.fps, cfg.quality, cfg.av1, cfg.seconds); WNDCLASSW c = {}; c.lpfnWndProc = mainProc; c.hInstance = hi; c.lpszClassName = devHome() ? L"NabbedDev" : L"NabbedMain"; RegisterClassW(&c); c.lpfnWndProc = DefWindowProcW; c.lpszClassName = L"NabbedLayer"; RegisterClassW(&c); hMain = CreateWindowW(devHome() ? L"NabbedDev" : L"NabbedMain", L"Nabbed", 0, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
 #ifdef NABBED_DEVBUILD
+  if (getenv("NABBED_DEMO")) {                               // a window to look around in, with made-up clips. It records nothing and takes no keys
+    library::open(); MSG m; while (library::wnd) { if (library::busy()) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } if (library::wnd && library::busy()) { int64_t t = now100(); library::frame(); if (now100() - t < 30000) MsgWaitForMultipleObjects(0, nullptr, FALSE, 4, QS_ALLINPUT); } } else if (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } else break; } while (library::relocating) Sleep(50); ExitProcess(0); }
   { if (getenv("NABBED_LIVE")) cfg.desktop = true; if (getenv("NABBED_TEST") || getenv("NABBED_LIVE")) engine::start(); const int r = library::script(_wgetenv(L"NABBED_SCRIPT")); while (library::relocating) Sleep(50); ExitProcess(r); }
 #endif
   taskbarMsg = RegisterWindowMessageW(L"TaskbarCreated"); tray = {sizeof tray}; tray.hWnd = hMain; tray.uID = 1; tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; tray.uCallbackMessage = WM_APP_TRAY; tray.hIcon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0); wcscpy(tray.szTip, L"Nabbed"); Shell_NotifyIconW(NIM_ADD, &tray);

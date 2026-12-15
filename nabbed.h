@@ -53,8 +53,9 @@ void loadSettings(); void saveSettings();
 std::wstring dataDir(), clipsDir(), defaultClips(); void setFolder(const std::wstring&);
 #ifdef NABBED_DEVBUILD
 const wchar_t* devHome();                                  // local test builds only: a folder to use instead of your real settings and clips
+inline bool offscreen() { static const bool h = devHome() && !getenv("NABBED_DEMO"); return h; }   // draws into memory instead of a window, unless someone wants to look around
 #else
-inline const wchar_t* devHome() { return nullptr; }
+inline const wchar_t* devHome() { return nullptr; } inline bool offscreen() { return false; }
 #endif
 int bitrateOf(const Settings&, int w = 0, int h = 0, int fps = 0);
 std::wstring logText();
