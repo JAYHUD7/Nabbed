@@ -89,7 +89,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR cmd, int) {
 #endif
   hInst = hi; CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); { int r = setup::begin(cmd); if (r >= 0) return r; } loadSettings(); logf("Nabbed " NABBED_VERSION ", %dp %d fps quality %d av1 %d, %d s clips", cfg.res, cfg.fps, cfg.quality, cfg.av1, cfg.seconds); WNDCLASSW c = {}; c.lpfnWndProc = mainProc; c.hInstance = hi; c.lpszClassName = devHome() ? L"NabbedDev" : L"NabbedMain"; RegisterClassW(&c); c.lpfnWndProc = DefWindowProcW; c.lpszClassName = L"NabbedLayer"; RegisterClassW(&c); hMain = CreateWindowW(devHome() ? L"NabbedDev" : L"NabbedMain", L"Nabbed", 0, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
 #ifdef NABBED_DEVBUILD
-  { if (getenv("NABBED_TEST")) engine::start(); ExitProcess(library::script(_wgetenv(L"NABBED_SCRIPT"))); }
+  { if (getenv("NABBED_LIVE")) cfg.desktop = true; if (getenv("NABBED_TEST") || getenv("NABBED_LIVE")) engine::start(); ExitProcess(library::script(_wgetenv(L"NABBED_SCRIPT"))); }
 #endif
   taskbarMsg = RegisterWindowMessageW(L"TaskbarCreated"); tray = {sizeof tray}; tray.hWnd = hMain; tray.uID = 1; tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; tray.uCallbackMessage = WM_APP_TRAY; tray.hIcon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0); wcscpy(tray.szTip, L"Nabbed"); Shell_NotifyIconW(NIM_ADD, &tray);
   { wchar_t b[MAX_PATH]; GetModuleFileNameW(nullptr, b, MAX_PATH); HKEY k; if (RegCreateKeyW(HKEY_CURRENT_USER, L"Software\\Nabbed", &k) == ERROR_SUCCESS) { RegSetValueExW(k, L"Path", 0, REG_SZ, (BYTE*)b, DWORD(wcslen(b) * 2 + 2)); RegCloseKey(k); } }

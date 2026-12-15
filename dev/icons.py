@@ -42,7 +42,7 @@ I=[('IHome','house','M15 21v-8a1 1 0 0 0 -1 -1h-4a1 1 0 0 0 -1 1v8M3 10a2 2 0 0 
 ('ICamera','camera','M14.5 4h-5L7 7H4a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2 -2V9a2 2 0 0 0 -2 -2h-3Z'+circle(12,13,3)),
 ('ISliders','sliders-horizontal','M21 4H14M10 4H3M21 12H12M8 12H3M21 20H16M12 20H3M14 2V6M8 10V14M16 18V22'),
 ('ITarget','target',circle(12,12,10)+circle(12,12,6)+circle(12,12,2)),
-('ISearch','search',circle(11,11,8)+'M21 21L16.7 16.7'),
+('IFind','search',circle(11,11,8)+'M21 21L16.7 16.7'),
 ('ISort','arrow-up-down','M21 16L17 20L13 16M17 20V4M3 8L7 4L11 8M7 4V20'),
 ('IMore','ellipsis',circle(5,12,1)+circle(12,12,1)+circle(19,12,1)),
 ('IImage','image',rect(3,3,18,18,2)+circle(9,9,2)+'M21 15l-3.086 -3.086a2 2 0 0 0 -2.828 0L6 21')]
