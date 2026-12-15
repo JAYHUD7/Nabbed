@@ -3,6 +3,7 @@
 #include "nabbed.h"
 #include "cut.h"
 #include <d2d1.h>
+#include <d2d1_1.h>
 #include <d2d1helper.h>
 #include <dwrite.h>
 static constexpr int kTints[] = {0xFFFFFF, 0xFFD93B, 0xFF5A3C, 0x5CF28A, 0x4FD8FF, 0xFF6AD5};
@@ -28,6 +29,13 @@ struct Painter {
     std::wstring k = std::to_wstring(int(w.size * 10000)) + L"/" + std::to_wstring(int(wide)) + L"/" + w.s; auto& m = made[k]; m.used = ++tick; if (m.g || m.w < 0) return m; if (made.size() > 40) for (auto i = made.begin(); i != made.end();) { if (i->second.used + 200 < tick) i = made.erase(i); else ++i; }
     Com<IDWriteTextFormat> f; Com<IDWriteTextLayout> l; float px = std::max(8.f, w.size * 1080), room = wide * .88f; m.w = -1; if (FAILED(dw->CreateTextFormat(face.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"en-us", &f))) return m; f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); f->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, px * 1.12f, px * .88f); if (FAILED(dw->CreateTextLayout(w.s.c_str(), UINT32(w.s.size()), f, room, 4000, &l))) return m;
     DWRITE_TEXT_METRICS t; l->GetMetrics(&t); m.w = t.width; m.h = t.height; Com<ID2D1PathGeometry> g; Com<ID2D1GeometrySink> k2; if (FAILED(d2->CreatePathGeometry(&g)) || FAILED(g->Open(&k2))) return m; k2->SetFillMode(D2D1_FILL_MODE_WINDING); Shift sh(k2); Tracer r(sh); l->Draw(nullptr, &r, -room / 2, -t.height / 2); if (SUCCEEDED(k2->Close())) g->QueryInterface(__uuidof(ID2D1Geometry), (void**)&m.g); return m; }
+  // The spare byte in a video frame means nothing, so it is never read. Color changes happen on the graphics card. Without one, the picture is simply drawn as it is.
+  ID2D1RenderTarget* of = nullptr; Com<ID2D1DeviceContext> dc; Com<ID2D1Effect> fx; void loose() { fx.reset(); dc.reset(); of = nullptr; }
+  void paint(ID2D1RenderTarget* rt, ID2D1Bitmap* b, D2D1_RECT_F r, float a, const cut::Grade* g) {
+    if (g && of != rt) { static const GUID kMatrix = {0x921F03D6, 0x641C, 0x47DF, {0x85, 0x2D, 0xB4, 0xBB, 0x61, 0x53, 0xAE, 0x11}}; loose(); of = rt; if (FAILED(rt->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc)) || FAILED(dc->CreateEffect(kMatrix, &fx))) { fx.reset(); logf("no color effects here"); } }
+    if (!g || !fx) { rt->DrawBitmap(b, r, a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); return; }
+    D2D1_MATRIX_5X4_F m = {}; for (int o = 0; o < 3; o++) { for (int i = 0; i < 3; i++) m.m[i][o] = g->m[o][i] * a; m.m[4][o] = g->m[o][3] * a; } m.m[4][3] = a; const UINT32 straight = 2; fx->SetValue(1, D2D1_PROPERTY_TYPE_ENUM, (const BYTE*)&straight, sizeof straight); const BOOL clamp = TRUE; fx->SetValue(2, D2D1_PROPERTY_TYPE_BOOL, (const BYTE*)&clamp, sizeof clamp); fx->SetInput(0, b); fx->SetValue(0, D2D1_PROPERTY_TYPE_MATRIX_5X4, (const BYTE*)&m, sizeof m); auto z = b->GetSize(); D2D1_MATRIX_3X2_F was; dc->GetTransform(&was); dc->SetTransform(D2D1::Matrix3x2F::Scale((r.right - r.left) / z.width, (r.bottom - r.top) / z.height) * D2D1::Matrix3x2F::Translation(r.left, r.top) * *(D2D1::Matrix3x2F*)&was);
+    Com<ID2D1Image> out; fx->GetOutput(&out); dc->DrawImage(out, nullptr, nullptr, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER); dc->SetTransform(was); fx->SetInput(0, nullptr); }
   static cut::Box spread(const Glyphs& g, const cut::Words& w, cut::Box f) { float u = f.w / 1080 * (f.w > f.h ? f.h / f.w : 1), a = g.w * u + 30 * u, b = g.h * u + 16 * u; return {f.x + w.x * f.w - a / 2, f.y + w.y * f.h - b / 2, a, b}; }   // where words sit in a frame
   cut::Box where(const cut::Words& w, cut::Box f) { return spread(glyphs(w, f.w > f.h ? 1080 * f.w / f.h : 1080), w, f); }
   void words(ID2D1RenderTarget* rt, const cut::Words& w, cut::Box f, double T, double total) {
@@ -42,7 +50,9 @@ struct Painter {
   // a: the frame on screen. b, mix: the next one, faded in, for slow motion. soft: the blurred copy behind a zoomed-out picture
   void frame(ID2D1RenderTarget* rt, cut::Box f, const cut::Project& p, double T, ID2D1Bitmap* a, ID2D1Bitmap* b, float mix, ID2D1Bitmap* soft) {
     auto R = [](cut::Box b) { return D2D1::RectF(b.x, b.y, b.x + b.w, b.y + b.h); }; rt->PushAxisAlignedClip(R(f), D2D1_ANTIALIAS_MODE_ALIASED); Com<ID2D1SolidColorBrush> q; rt->CreateSolidColorBrush(D2D1::ColorF(UINT32(p.back == cut::Dark ? 0x14161B : 0)), &q); if (q) rt->FillRectangle(R(f), q);
-    if (a) { auto z = a->GetSize(); for (int top = p.split && p.shape ? 1 : 0; top >= 0; top--) { cut::Box n = cut::pane(p, f, top), d = cut::place(z.width, z.height, n, p.look(T, top)); rt->PushAxisAlignedClip(R(n), D2D1_ANTIALIAS_MODE_ALIASED); if (soft && p.back == cut::Blur && (d.w < n.w - 1 || d.h < n.h - 1)) { auto s = soft->GetSize(); rt->DrawBitmap(soft, R(cut::place(s.width, s.height, n, {1.12f, .5f, .5f})), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
-        rt->DrawBitmap(a, R(d), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); if (b && mix > .01f) rt->DrawBitmap(b, R(d), mix, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); rt->PopAxisAlignedClip(); } }
+    const cut::Grade gr = cut::grade(p.tone, p.strength, p.light); const cut::Grade* g = p.tone || p.light != 0 ? &gr : nullptr;
+    if (a) { auto z = a->GetSize(); for (int top = p.split && p.shape ? 1 : 0; top >= 0; top--) { cut::Box n = cut::pane(p, f, top), d = cut::place(z.width, z.height, n, p.look(T, top)); rt->PushAxisAlignedClip(R(n), D2D1_ANTIALIAS_MODE_ALIASED); if (soft && p.back == cut::Blur && (d.w < n.w - 1 || d.h < n.h - 1)) { auto s = soft->GetSize(); paint(rt, soft, R(cut::place(s.width, s.height, n, {1.12f, .5f, .5f})), 1, g); }
+        paint(rt, a, R(d), 1, g); if (b && mix > .01f) paint(rt, b, R(d), mix, g); rt->PopAxisAlignedClip(); } }
+    float dark, light; p.veil(T, dark, light); if (q) for (int k = 0; k < 2; k++) if (const float v = k ? light : dark; v > .003f) { q->SetColor(D2D1::ColorF(k ? 0xFFFFFF : 0, v)); rt->FillRectangle(R(f), q); }
     const double total = p.total(); for (auto& w : p.words) words(rt, w, f, T, total); rt->PopAxisAlignedClip(); }
 };

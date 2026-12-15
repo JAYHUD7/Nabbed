@@ -1,6 +1,6 @@
 // Icons from Lucide (lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors. Turned into plain curves on a 24 by 24 grid.
 #pragma once
-enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, ISearch, ISort, IMore, IImage };
+enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, ISearch, ISort, IMore, IImage, IDrop };
 static const char* const kIcons[] = {
   "M12 19L5 12L12 5M19 12L5 12",   // arrow-left
   "M8 3L5 3C4.65 3 4.3 3.09 4 3.27C3.7 3.44 3.44 3.7 3.27 4C3.09 4.3 3 4.65 3 5L3 8M21 8L21 5C21 4.65 20.91 4.3 20.73 4C20.56 3.7 20.3 3.44 20 3.27C19.7 3.09 19.35 3 19 3L16 3M3 16L3 19C3 19.35 3.09 19.7 3.27 20C3.44 20.3 3.7 20.56 4 20.73C4.3 20.91 4.65 21 5 21L8 21M16 21L19 21C19.35 21 19.7 20.91 20 20.73C20.3 20.56 20.56 20.3 20.73 20C20.91 19.7 21 19.35 21 19L21 16",   // maximize
@@ -40,4 +40,5 @@ static const char* const kIcons[] = {
   "M21 16L17 20L13 16M17 20L17 4M3 8L7 4L11 8M7 4L7 20",   // arrow-up-down
   "M4 12C4 12.55 4.45 13 5 13C5.55 13 6 12.55 6 12C6 11.45 5.55 11 5 11C4.45 11 4 11.45 4 12M11 12C11 12.55 11.45 13 12 13C12.55 13 13 12.55 13 12C13 11.45 12.55 11 12 11C11.45 11 11 11.45 11 12M18 12C18 12.55 18.45 13 19 13C19.55 13 20 12.55 20 12C20 11.45 19.55 11 19 11C18.45 11 18 11.45 18 12",   // ellipsis
   "M5 3L19 3C20.1 3 21 3.9 21 5L21 19C21 20.1 20.1 21 19 21L5 21C3.9 21 3 20.1 3 19L3 5C3 3.9 3.9 3 5 3ZM7 9C7 10.1 7.9 11 9 11C10.1 11 11 10.1 11 9C11 7.9 10.1 7 9 7C7.9 7 7 7.9 7 9M21 15L17.91 11.91C17.13 11.13 15.87 11.13 15.09 11.91L6 21",   // image
+  "M12 22C15.87 22 19 18.87 19 15C19 13 18 11.1 16 9.5C14 7.9 12.5 5.5 12 3C11.5 5.5 10 7.9 8 9.5C6 11.1 5 13 5 15C5 18.87 8.13 22 12 22Z",   // droplet
 };
