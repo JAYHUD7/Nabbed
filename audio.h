@@ -7,7 +7,7 @@
 #include <vector>
 struct Audio {
   std::mutex m; std::vector<int16_t> b; int64_t cap = 0, next = 0; double lag = 0; int gaps = 0;
-  void reset(bool on) { std::lock_guard<std::mutex> l(m); cap = on ? 90 * 48000 : 0; b.assign(cap * 2, 0); b.shrink_to_fit(); next = 0; lag = 0; gaps = 0; }
+  void reset(int secs) { std::lock_guard<std::mutex> l(m); cap = int64_t(secs) * 48000; b.assign(cap * 2, 0); b.shrink_to_fit(); next = 0; lag = 0; gaps = 0; }
   void one(int16_t x, int16_t y) { int64_t k = next % cap * 2; b[k] = x; b[k+1] = y; next++; }
   // Everything that arrived since the last call. `now` (100 ns) is when its last sample was heard.
   void put(int64_t now, const int16_t* d, int n) {
@@ -19,7 +19,9 @@ struct Audio {
     for (int i = 0; i < n; i++) { int16_t x = d ? d[i*2] : 0, y = d ? d[i*2+1] : 0; if (fix && d && i % 480 == 240 && i + 1 < n) { x = int16_t((x + d[i*2+2]) / 2); y = int16_t((y + d[i*2+3]) / 2); if (fix < 0) i++; else one(d[i*2], d[i*2+1]); } one(x, y); }
   }
   void mix(int64_t t0, std::vector<int16_t>& out) {
-    std::lock_guard<std::mutex> l(m); if (!cap || !next) return; int64_t p = t0 / 625 * 3;
+    mixAt(t0 / 625 * 3, out); }
+  void mixAt(int64_t p, std::vector<int16_t>& out) {       // p: sample number on the clock, so long recordings can be read in pieces that join perfectly
+    std::lock_guard<std::mutex> l(m); if (!cap || !next) return;
     for (size_t i = 0; i < out.size() / 2; i++) { int64_t q = p + i; if (q >= next || q < next - cap || q < 0) continue;
       for (int c = 0; c < 2; c++) { int v = out[i*2+c] + b[q % cap * 2 + c]; out[i*2+c] = int16_t(std::clamp(v, -32768, 32767)); } }
   }

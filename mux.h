@@ -1,6 +1,8 @@
 // Small MP4 writer: H.264 (Annex B in) or AV1 (OBUs in) + AAC, index at the front so clips open instantly.
 #pragma once
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,79 +58,72 @@ struct W {
 };
 inline void matrix(W& w) { const uint32_t m[9] = {0x10000,0,0,0,0x10000,0,0,0,0x40000000}; for (auto x : m) w.u32(x); }
 
-inline Bytes write(const std::vector<Pkt>& pk, const Bytes& seqHdr, int width, int height, int codec, const std::vector<AacTrack>& tracks) {
-  if (pk.empty()) return {}; const bool hevc = codec == HEVC, av1 = codec == AV1; Bytes seq;
-  std::vector<Bytes> ps;                       // parameter sets, unique
-  auto take = [&](const uint8_t* p, size_t n) {
-    for (auto& x : split(p, n)) { int t = type(x, hevc);
-      if (isParam(t, hevc) && t != (hevc ? 35 : 9)) { Bytes c(x.p, x.p + x.n); bool dup = false; for (auto& o : ps) dup |= o == c; if (!dup) ps.push_back(c); } }
-  };
-  if (av1) { seq = seqObu(pk[0].d->data(), pk[0].d->size()); if (seq.empty()) seq = seqObu(seqHdr.data(), seqHdr.size()); if (seq.empty()) return {}; } else {
-  take(pk[0].d->data(), pk[0].d->size());
-  if (ps.empty() && !seqHdr.empty()) take(seqHdr.data(), seqHdr.size());
-  if (ps.empty()) return {}; }
-
-  Bytes vd; std::vector<uint32_t> vs;          // samples, length-prefixed
-  for (auto& p : pk) { size_t at = vd.size();
-    if (av1) { bool has = false; auto os = obus(p.d->data(), p.d->size()); for (auto& o : os) has |= o.type == 1; if (p.key && !has) vd.insert(vd.end(), seq.begin(), seq.end()); for (auto& o : os) if (o.type != 2 && o.type != 15) vd.insert(vd.end(), o.p, o.p + o.n); }
-    else for (auto& x : split(p.d->data(), p.d->size())) if (!isParam(type(x, hevc), hevc)) {
-      for (int i = 3; i >= 0; i--) vd.push_back(uint8_t(x.n >> (8 * i))); vd.insert(vd.end(), x.p, x.p + x.n); }
-    vs.push_back(uint32_t(vd.size() - at)); }
-  const size_t N = pk.size(); std::vector<uint32_t> dt(N);
-  auto tick = [&](size_t i) { return ((pk[i].t - pk[0].t) * 9 + 500) / 1000; };   // 100 ns -> 90 kHz
-  for (size_t i = 0; i + 1 < N; i++) dt[i] = uint32_t(std::max<int64_t>(1, tick(i+1) - tick(i)));
-  dt[N-1] = N > 1 ? dt[N-2] : 1500;
-  uint64_t vdur = 0; for (auto d : dt) vdur += d;
-  std::vector<const AacTrack*> as; for (auto& t : tracks) if (!t.frames.empty()) as.push_back(&t); const bool au = !as.empty();
-  std::vector<size_t> az; size_t asz = 0; for (auto* t : as) { size_t n = 0; for (auto& f : t->frames) n += f.size(); az.push_back(n); asz += n; }
-  uint32_t ms = uint32_t(std::max<uint64_t>(vdur / 90, au ? uint64_t(as[0]->frames.size()) * 1024 * 1000 / as[0]->rate : 0));
-
-  auto pick = [&](int t) { std::vector<const Bytes*> r; for (auto& x : ps) if (type({x.data(), x.size()}, hevc) == t) r.push_back(&x); return r; };
-  W w;
-  auto build = [&](uint32_t voff) {
-    w.b.clear();
-    w.box("ftyp", [&]{ w.s("isom"); w.u32(512); w.s("isom"); w.s("iso2"); w.s(av1 ? "av01" : hevc ? "hvc1" : "avc1"); w.s("mp41"); });
-    w.box("moov", [&]{
-      w.box("mvhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(1000); w.u32(ms); w.u32(0x10000); w.u16(0x100); w.z(10); matrix(w); w.z(24); w.u32(uint32_t(as.size() + 2)); });
-      auto trak = [&](int id, bool video) { static const AacTrack none; const AacTrack& a = video ? none : *as[id - 2]; const uint64_t adur = a.frames.size() * 1024ull; size_t before = 0; for (int i = 0; i + 2 < id; i++) before += az[i];
-        w.box("trak", [&]{
-          w.box("tkhd", [&]{ w.u32(id > 2 ? 0 : 3); w.u32(0); w.u32(0); w.u32(id); w.u32(0); w.u32(uint32_t(video ? vdur / 90 : adur * 1000 / a.rate)); w.z(8); w.u32(0); w.u16(video ? 0 : 0x100); w.u16(0); matrix(w); w.u32(video ? width << 16 : 0); w.u32(video ? height << 16 : 0); });
-          w.box("mdia", [&]{
-            w.box("mdhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(video ? 90000 : a.rate); w.u32(uint32_t(video ? vdur : adur)); w.u16(0x55C4); w.u16(0); });
-            w.box("hdlr", [&]{ w.u32(0); w.u32(0); w.s(video ? "vide" : "soun"); w.z(12); w.u8('H'); w.u8(0); });
-            w.box("minf", [&]{
-              if (video) w.box("vmhd", [&]{ w.u32(1); w.z(8); }); else w.box("smhd", [&]{ w.u32(0); w.u32(0); });
-              w.box("dinf", [&]{ w.box("dref", [&]{ w.u32(0); w.u32(1); w.box("url ", [&]{ w.u32(1); }); }); });
-              w.box("stbl", [&]{
-                w.box("stsd", [&]{ w.u32(0); w.u32(1);
-                  if (video) w.box(av1 ? "av01" : hevc ? "hvc1" : "avc1", [&]{ w.z(6); w.u16(1); w.z(16); w.u16(width); w.u16(height); w.u32(0x480000); w.u32(0x480000); w.u32(0); w.u16(1); w.z(32); w.u16(24); w.u16(0xFFFF);
-                    if (av1) w.box("av1C", [&]{ auto c = av1C(seq); w.raw(c.data(), c.size()); }); else if (!hevc) w.box("avcC", [&]{ auto S = pick(7), P = pick(8); if (S.empty()) return; w.u8(1); w.u8((*S[0])[1]); w.u8((*S[0])[2]); w.u8((*S[0])[3]); w.u8(0xFF);
-                      w.u8(0xE0 | S.size()); for (auto x : S) { w.u16(x->size()); w.raw(x->data(), x->size()); } w.u8(P.size()); for (auto x : P) { w.u16(x->size()); w.raw(x->data(), x->size()); }
-                      int pr = (*S[0])[1]; if (pr == 100 || pr == 110 || pr == 122) { w.u8(0xFD); w.u8(0xF8); w.u8(0xF8); w.u8(0); } });
-                    else w.box("hvcC", [&]{ auto S = pick(33); if (S.empty()) return; Bytes r; int zeros = 0; for (size_t i = 2; i < S[0]->size() && r.size() < 16; i++) { uint8_t c = (*S[0])[i]; if (zeros >= 2 && c == 3) { zeros = 0; continue; } zeros = c ? 0 : zeros + 1; r.push_back(c); }
-                      w.u8(1); w.raw(&r[1], 12); w.u16(0xF000); w.u8(0xFC); w.u8(0xFD); w.u8(0xF8); w.u8(0xF8); w.u16(0); w.u8((((r[0] >> 1 & 7) + 1) << 3) | ((r[0] & 1) << 2) | 3); w.u8(3);
-                      for (int t : {32, 33, 34}) { auto L = pick(t); w.u8(0x80 | t); w.u16(L.size()); for (auto x : L) { w.u16(x->size()); w.raw(x->data(), x->size()); } } });
-                    w.box("colr", [&]{ w.s("nclx"); w.u16(1); w.u16(1); w.u16(1); w.u8(0); }); });
-                  else w.box("mp4a", [&]{ w.z(6); w.u16(1); w.z(8); w.u16(2); w.u16(16); w.u32(0); w.u32(a.rate << 16);
-                    w.box("esds", [&]{ int n = a.asc.size(); w.u32(0); w.u8(3); w.u8(23 + n); w.u16(2); w.u8(0); w.u8(4); w.u8(15 + n); w.u8(0x40); w.u8(0x15); w.z(3); w.u32(192000); w.u32(160000); w.u8(5); w.u8(n); w.raw(a.asc.data(), n); w.u8(6); w.u8(1); w.u8(2); }); });
-                });
-                w.box("stts", [&]{ w.u32(0); if (!video) { w.u32(1); w.u32(a.frames.size()); w.u32(1024); return; }
-                  std::vector<std::pair<uint32_t,uint32_t>> r; for (auto d : dt) if (!r.empty() && r.back().second == d) r.back().first++; else r.push_back({1, d});
-                  w.u32(r.size()); for (auto& x : r) { w.u32(x.first); w.u32(x.second); } });
-                if (video) w.box("stss", [&]{ w.u32(0); std::vector<uint32_t> k; for (size_t i = 0; i < N; i++) if (pk[i].key) k.push_back(i + 1); w.u32(k.size()); for (auto x : k) w.u32(x); });
-                w.box("stsc", [&]{ w.u32(0); w.u32(1); w.u32(1); w.u32(video ? N : a.frames.size()); w.u32(1); });
-                w.box("stsz", [&]{ w.u32(0); w.u32(0); w.u32(video ? N : a.frames.size()); if (video) for (auto x : vs) w.u32(x); else for (auto& f : a.frames) w.u32(f.size()); });
-                w.box("stco", [&]{ w.u32(0); w.u32(1); w.u32(video ? voff : uint32_t(voff + vd.size() + before)); });
+// What players need to know up front, the same for a short clip and a two-hour recording.
+struct Head { int w = 0, h = 0, codec = 0; Bytes seq; std::vector<Bytes> ps; };   // seq: AV1's header. ps: parameter sets, unique
+struct Track { bool video = false; std::vector<uint32_t> size, dt, keys; std::vector<std::pair<uint64_t, uint32_t>> chunks; Bytes asc; int rate = 48000; uint64_t dur() const { if (!video) return size.size() * 1024ull; uint64_t n = 0; for (auto d : dt) n += d; return n; } };   // chunks: where each run of samples starts, and how many are in it
+inline bool head(Head& o, const Pkt& first, const Bytes& hdr, int w, int h, int codec) {
+  o.w = w; o.h = h; o.codec = codec; const bool hevc = codec == HEVC; if (codec == AV1) { o.seq = seqObu(first.d->data(), first.d->size()); if (o.seq.empty()) o.seq = seqObu(hdr.data(), hdr.size()); return !o.seq.empty(); }
+  auto take = [&](const uint8_t* p, size_t n) { for (auto& x : split(p, n)) { int t = type(x, hevc); if (isParam(t, hevc) && t != (hevc ? 35 : 9)) { Bytes c(x.p, x.p + x.n); bool dup = false; for (auto& q : o.ps) dup |= q == c; if (!dup) o.ps.push_back(c); } } };
+  take(first.d->data(), first.d->size()); if (o.ps.empty() && !hdr.empty()) take(hdr.data(), hdr.size()); return !o.ps.empty(); }
+inline uint32_t sample(const Pkt& p, const Head& h, Bytes& o) {             // one picture, length-prefixed the way MP4 wants it
+  const size_t at = o.size(); const bool hevc = h.codec == HEVC; if (h.codec == AV1) { bool has = false; auto os = obus(p.d->data(), p.d->size()); for (auto& x : os) has |= x.type == 1; if (p.key && !has) o.insert(o.end(), h.seq.begin(), h.seq.end()); for (auto& x : os) if (x.type != 2 && x.type != 15) o.insert(o.end(), x.p, x.p + x.n); }
+  else for (auto& x : split(p.d->data(), p.d->size())) if (!isParam(type(x, hevc), hevc)) { for (int i = 3; i >= 0; i--) o.push_back(uint8_t(x.n >> (8 * i))); o.insert(o.end(), x.p, x.p + x.n); } return uint32_t(o.size() - at); }
+inline int64_t tick(int64_t t) { return (t * 9 + 500) / 1000; }             // 100 ns -> 90 kHz
+inline void ftyp(W& w, int codec) { w.box("ftyp", [&]{ w.s("isom"); w.u32(512); w.s("isom"); w.s("iso2"); w.s(codec == AV1 ? "av01" : codec == HEVC ? "hvc1" : "avc1"); w.s("mp41"); }); }
+inline void moov(W& w, const Head& H, const std::vector<Track>& tr, uint64_t shift) {   // shift: added to every chunk's place
+  const bool hevc = H.codec == HEVC, av1 = H.codec == AV1; uint64_t ms = 0; for (auto& t : tr) ms = std::max(ms, t.dur() * 1000 / (t.video ? 90000 : t.rate)); auto pick = [&](int t) { std::vector<const Bytes*> r; for (auto& x : H.ps) if (type({x.data(), x.size()}, hevc) == t) r.push_back(&x); return r; };
+  w.box("moov", [&]{
+    w.box("mvhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(1000); w.u32(uint32_t(ms)); w.u32(0x10000); w.u16(0x100); w.z(10); matrix(w); w.z(24); w.u32(uint32_t(tr.size() + 1)); });
+    for (size_t id = 1; id <= tr.size(); id++) { const Track& a = tr[id - 1]; const bool video = a.video; const uint64_t dur = a.dur();
+      w.box("trak", [&]{
+        w.box("tkhd", [&]{ w.u32(id > 2 ? 0 : 3); w.u32(0); w.u32(0); w.u32(uint32_t(id)); w.u32(0); w.u32(uint32_t(dur * 1000 / (video ? 90000 : a.rate))); w.z(8); w.u32(0); w.u16(video ? 0 : 0x100); w.u16(0); matrix(w); w.u32(video ? H.w << 16 : 0); w.u32(video ? H.h << 16 : 0); });
+        w.box("mdia", [&]{
+          w.box("mdhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(video ? 90000 : a.rate); w.u32(uint32_t(dur)); w.u16(0x55C4); w.u16(0); });
+          w.box("hdlr", [&]{ w.u32(0); w.u32(0); w.s(video ? "vide" : "soun"); w.z(12); w.u8('H'); w.u8(0); });
+          w.box("minf", [&]{
+            if (video) w.box("vmhd", [&]{ w.u32(1); w.z(8); }); else w.box("smhd", [&]{ w.u32(0); w.u32(0); });
+            w.box("dinf", [&]{ w.box("dref", [&]{ w.u32(0); w.u32(1); w.box("url ", [&]{ w.u32(1); }); }); });
+            w.box("stbl", [&]{
+              w.box("stsd", [&]{ w.u32(0); w.u32(1);
+                if (video) w.box(av1 ? "av01" : hevc ? "hvc1" : "avc1", [&]{ w.z(6); w.u16(1); w.z(16); w.u16(H.w); w.u16(H.h); w.u32(0x480000); w.u32(0x480000); w.u32(0); w.u16(1); w.z(32); w.u16(24); w.u16(0xFFFF);
+                  if (av1) w.box("av1C", [&]{ auto c = av1C(H.seq); w.raw(c.data(), c.size()); }); else if (!hevc) w.box("avcC", [&]{ auto S = pick(7), P = pick(8); if (S.empty()) return; w.u8(1); w.u8((*S[0])[1]); w.u8((*S[0])[2]); w.u8((*S[0])[3]); w.u8(0xFF);
+                    w.u8(uint32_t(0xE0 | S.size())); for (auto x : S) { w.u16(uint32_t(x->size())); w.raw(x->data(), x->size()); } w.u8(uint32_t(P.size())); for (auto x : P) { w.u16(uint32_t(x->size())); w.raw(x->data(), x->size()); }
+                    int pr = (*S[0])[1]; if (pr == 100 || pr == 110 || pr == 122) { w.u8(0xFD); w.u8(0xF8); w.u8(0xF8); w.u8(0); } });
+                  else w.box("hvcC", [&]{ auto S = pick(33); if (S.empty()) return; Bytes r; int zeros = 0; for (size_t i = 2; i < S[0]->size() && r.size() < 16; i++) { uint8_t c = (*S[0])[i]; if (zeros >= 2 && c == 3) { zeros = 0; continue; } zeros = c ? 0 : zeros + 1; r.push_back(c); }
+                    w.u8(1); w.raw(&r[1], 12); w.u16(0xF000); w.u8(0xFC); w.u8(0xFD); w.u8(0xF8); w.u8(0xF8); w.u16(0); w.u8((((r[0] >> 1 & 7) + 1) << 3) | ((r[0] & 1) << 2) | 3); w.u8(3);
+                    for (int t : {32, 33, 34}) { auto L = pick(t); w.u8(0x80 | t); w.u16(uint32_t(L.size())); for (auto x : L) { w.u16(uint32_t(x->size())); w.raw(x->data(), x->size()); } } });
+                  w.box("colr", [&]{ w.s("nclx"); w.u16(1); w.u16(1); w.u16(1); w.u8(0); }); });
+                else w.box("mp4a", [&]{ w.z(6); w.u16(1); w.z(8); w.u16(2); w.u16(16); w.u32(0); w.u32(a.rate << 16);
+                  w.box("esds", [&]{ int n = int(a.asc.size()); w.u32(0); w.u8(3); w.u8(23 + n); w.u16(2); w.u8(0); w.u8(4); w.u8(15 + n); w.u8(0x40); w.u8(0x15); w.z(3); w.u32(192000); w.u32(160000); w.u8(5); w.u8(n); w.raw(a.asc.data(), n); w.u8(6); w.u8(1); w.u8(2); }); });
               });
+              w.box("stts", [&]{ w.u32(0); if (!video) { w.u32(1); w.u32(uint32_t(a.size.size())); w.u32(1024); return; }
+                std::vector<std::pair<uint32_t,uint32_t>> r; for (auto d : a.dt) if (!r.empty() && r.back().second == d) r.back().first++; else r.push_back({1, d});
+                w.u32(uint32_t(r.size())); for (auto& x : r) { w.u32(x.first); w.u32(x.second); } });
+              if (video) w.box("stss", [&]{ w.u32(0); w.u32(uint32_t(a.keys.size())); for (auto x : a.keys) w.u32(x); });
+              w.box("stsc", [&]{ w.u32(0); std::vector<std::pair<uint32_t, uint32_t>> r; for (size_t i = 0; i < a.chunks.size(); i++) if (r.empty() || r.back().second != a.chunks[i].second) r.push_back({uint32_t(i + 1), a.chunks[i].second}); w.u32(uint32_t(r.size())); for (auto& x : r) { w.u32(x.first); w.u32(x.second); w.u32(1); } });
+              w.box("stsz", [&]{ w.u32(0); w.u32(0); w.u32(uint32_t(a.size.size())); for (auto x : a.size) w.u32(x); });
+              const bool big = !a.chunks.empty() && a.chunks.back().first + shift > 0xFFFFFFFFull; w.box(big ? "co64" : "stco", [&]{ w.u32(0); w.u32(uint32_t(a.chunks.size())); for (auto& c : a.chunks) { const uint64_t x = c.first + shift; if (big) w.u32(uint32_t(x >> 32)); w.u32(uint32_t(x)); } });
             });
           });
         });
-      };
-      trak(1, true); for (size_t i = 0; i < as.size(); i++) trak(int(i) + 2, false);
-    });
-  };
-  build(0); build(uint32_t(w.b.size() + 8));
-  w.u32(uint32_t(8 + vd.size() + asz)); w.s("mdat"); w.b.reserve(w.b.size() + vd.size() + asz); w.raw(vd.data(), vd.size()); for (auto* t : as) for (auto& f : t->frames) w.raw(f.data(), f.size());
+      }); }
+  });
+}
+inline Bytes write(const std::vector<Pkt>& pk, const Bytes& seqHdr, int width, int height, int codec, const std::vector<AacTrack>& tracks) {
+  Head h; if (pk.empty() || !head(h, pk[0], seqHdr, width, height, codec)) return {}; std::vector<Track> tr(1); Track& v = tr[0]; v.video = true; const size_t N = pk.size(); Bytes vd;
+  for (size_t i = 0; i < N; i++) { v.size.push_back(sample(pk[i], h, vd)); if (pk[i].key) v.keys.push_back(uint32_t(i + 1)); v.dt.push_back(i + 1 < N ? uint32_t(std::max<int64_t>(1, tick(pk[i+1].t - pk[0].t) - tick(pk[i].t - pk[0].t))) : i ? v.dt.back() : 1500); } v.chunks = {{0, uint32_t(N)}};
+  uint64_t at = vd.size(); for (auto& t : tracks) { if (t.frames.empty()) continue; Track a; a.asc = t.asc; a.rate = t.rate; a.chunks = {{at, uint32_t(t.frames.size())}}; for (auto& f : t.frames) a.size.push_back(uint32_t(f.size())), at += f.size(); tr.push_back(a); }
+  W w; auto build = [&](uint64_t s) { w.b.clear(); ftyp(w, codec); moov(w, h, tr, s); }; build(0); build(w.b.size() + 8);
+  w.u32(uint32_t(8 + at)); w.s("mdat"); w.b.reserve(w.b.size() + at); w.raw(vd.data(), vd.size()); for (auto& t : tracks) for (auto& f : t.frames) w.raw(f.data(), f.size());
   return std::move(w.b);
 }
+// Writes a recording of any length straight to disk as it happens. Only the index is kept in memory, and it goes at the end.
+struct Stream {
+  FILE* f = nullptr; uint64_t at = 0, box = 0; Head h; std::vector<Track> tr; int64_t last = -1; bool ok = false; ~Stream() { if (f) fclose(f); }
+  void put(const void* p, size_t n) { if (ok && n) { ok = fwrite(p, 1, n, f) == n; at += n; } }
+  bool open(FILE* file, const Pkt& first, const Bytes& hdr, int w, int hh, int codec, const std::vector<Bytes>& ascs) { f = file; if (!f || !head(h, first, hdr, w, hh, codec)) return false; ok = true; tr.resize(1 + ascs.size()); tr[0].video = true; for (size_t i = 0; i < ascs.size(); i++) tr[i+1].asc = ascs[i]; W b; ftyp(b, codec); box = b.b.size(); b.u32(1); b.s("mdat"); b.z(8); put(b.b.data(), b.b.size()); return ok; }
+  void video(const std::vector<Pkt>& v) { if (v.empty()) return; Bytes o; Track& t = tr[0]; t.chunks.push_back({at, uint32_t(v.size())}); for (auto& p : v) { const int64_t k = tick(p.t); if (last >= 0) t.dt.push_back(uint32_t(std::max<int64_t>(1, k - last))); last = k; t.size.push_back(sample(p, h, o)); if (p.key) t.keys.push_back(uint32_t(t.size.size())); } put(o.data(), o.size()); }   // p.t: time in the recording
+  void audio(size_t i, const std::vector<Bytes>& v) { if (v.empty() || i + 1 >= tr.size()) return; Track& t = tr[i+1]; t.chunks.push_back({at, uint32_t(v.size())}); for (auto& x : v) { t.size.push_back(uint32_t(x.size())); put(x.data(), x.size()); } }
+  bool close() { if (!f) return false; Track& t = tr[0]; if (t.size.empty()) ok = false; if (ok) { t.dt.push_back(t.dt.empty() ? 1500 : t.dt.back()); const uint64_t n = at - box; while (tr.size() > 1 && tr.back().size.empty()) tr.pop_back(); W w; moov(w, h, tr, 0); put(w.b.data(), w.b.size()); W s; s.u32(uint32_t(n >> 32)); s.u32(uint32_t(n)); ok = ok && !fseek(f, long(box + 8), SEEK_SET) && fwrite(s.b.data(), 1, 8, f) == 8; } const bool r = !fclose(f) && ok; f = nullptr; return r; }
+};
 }

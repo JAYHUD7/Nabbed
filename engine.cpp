@@ -11,6 +11,7 @@
 #include <mmdeviceapi.h>
 #include <avrt.h>
 #include <tlhelp32.h>
+#include <wincodec.h>
 #include "react.h"
 #include "audio.h"
 #include "words.h"
@@ -20,6 +21,10 @@
 
 int64_t now100() { static LARGE_INTEGER f = []{ LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }(); LARGE_INTEGER c; QueryPerformanceCounter(&c); return c.QuadPart / f.QuadPart * 10000000 + c.QuadPart % f.QuadPart * 10000000 / f.QuadPart; }
 
+#ifdef _MSC_VER
+#include <icodecapi.h>
+struct __declspec(uuid("C02216F6-8C67-4B5B-9D00-D008E73E0064")) IMeter;
+#endif
 struct IMeter : IUnknown { virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float*) = 0; };   // IAudioMeterInformation
 __CRT_UUID_DECL(IMeter, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64)
 namespace engine {
@@ -35,9 +40,9 @@ static bool allowed(const std::wstring& g) { { std::lock_guard<std::mutex> l(gm)
 static std::mutex mx; static std::deque<Pkt> ring; static Bytes hdr; static int vw, vh, vf; static std::atomic<bool> isAway{false}; static int isCodec; static std::wstring gameName;
 static std::thread vth, ath, mth, fth;
 std::wstring game() { std::lock_guard<std::mutex> l(mx); return gameName; }
-bool anyAuto(); static int keepSecs() { return std::max(cfg.seconds, 15) + 2 + (anyAuto() ? 22 : 0); }   // auto clips need room to look back
+bool anyAuto(); static int keepSecs() { return std::max(cfg.seconds, 15) + 2 + (anyAuto() ? 22 : 0); } double memory() { return (bitrateOf(cfg) / 8. + 192000) * keepSecs(); } static std::atomic<int> feedGen{0}; static std::atomic<bool> desk{false}; static void keepPacket(const Pkt&);   // feedGen: changes whenever the stream of pictures is no longer the same one   // auto clips need room to look back
 static void push(Pkt p) {
-  std::lock_guard<std::mutex> l(mx); if (!ring.empty()) { int64_t d = p.t - ring.back().t; if (d <= 0) d = 1; p.a = ring.back().a + (d < 50000000 ? d : 1000000); } ring.push_back(std::move(p)); int64_t lim = ring.back().a - keepSecs() * 10000000ll;
+  std::lock_guard<std::mutex> l(mx); if (!ring.empty()) { int64_t d = p.t - ring.back().t; if (d <= 0) d = 1; p.a = ring.back().a + (d < 50000000 ? d : 1000000); } keepPacket(p); ring.push_back(std::move(p)); int64_t lim = ring.back().a - keepSecs() * 10000000ll;
   while (ring.size() > 1) { size_t k = 1; while (k < ring.size() && !ring[k].key) k++; if (k >= ring.size() || ring[k].a > lim) break; ring.erase(ring.begin(), ring.begin() + k); }
 }
 static void clearRing() { std::lock_guard<std::mutex> l(mx); ring.clear(); ring.shrink_to_fit(); }
@@ -76,7 +81,7 @@ static DWORD voiceApp() {                                 // the voice chat app'
 using Marks = std::vector<std::pair<int64_t, std::wstring>>; static std::atomic<int64_t> session{0};   // which run of the game a clip came from
 struct Span { int64_t from, to; std::wstring name; int rank; Marks marks; }; static std::mutex sm; static std::deque<Span> spans;
 void moment(const std::wstring& name, double wait, double back) {
-  if (!active || isAway) return; const int64_t t = now100(); const double after = wait ? wait : cfg.tail, before = std::max({back, cfg.seconds - after, 5.}); int64_t from = t - int64_t(before * 1e7), to = t + int64_t(after * 1e7); const int rank = int(before * 10) + (wait ? 1000 : 0); const int64_t most = (std::max(cfg.seconds, 15) + 18) * 10000000ll;
+  if (!active || isAway || desk) return; const int64_t t = now100(); const double after = wait ? wait : cfg.tail, before = std::max({back, std::min(cfg.seconds, 60) - after, 5.}); int64_t from = t - int64_t(before * 1e7), to = t + int64_t(after * 1e7); const int rank = int(before * 10) + (wait ? 1000 : 0); const int64_t most = (std::clamp(cfg.seconds, 15, 60) + 18) * 10000000ll;
   logf("moment: %ls", name.c_str()); std::lock_guard<std::mutex> l(sm); if (!spans.empty()) { Span& s = spans.back(); int64_t f = std::min(s.from, from), e = std::max(s.to, to); if (t <= s.to + 10000000 && e - f <= most) { s.from = f; s.to = e; s.marks.push_back({t, name}); if (rank >= s.rank) s.name = name, s.rank = rank; return; } if (from < s.from) from = s.from; } spans.push_back({from, to, name, rank, {{t, name}}});
 }
 static void reacted(const wchar_t* why) { static std::atomic<int64_t> last{0}; int64_t t = now100(); if (t - last < 200000000) return; last = t; moment(why); }
@@ -103,9 +108,9 @@ static void friendsThread() {                            // listens to voice cha
 // ---------- which sound to record: what you hear, taken once, from the device your headset is on ----------
 struct Out { std::wstring id, name; bool mixer = false; float peak = 0; };
 static bool isMixer(const std::wstring& n) { for (auto x : {L"Sonar", L"VoiceMeeter", L"Voicemeeter", L"VB-Audio", L"CABLE", L"Wave Link", L"Elgato Virtual", L"Virtual", L"GoXLR", L"NVIDIA Broadcast", L"Nahimic", L"Steam Streaming"}) if (StrStrIW(n.c_str(), x)) return true; return false; }
-static std::vector<Out> outs(std::wstring* def) {
+static std::vector<Out> outs(std::wstring* def, EDataFlow way = eRender) {
   std::vector<Out> v; Com<IMMDeviceEnumerator> en; Com<IMMDeviceCollection> c; if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en))) return v; Com<IMMDevice> d; wchar_t* s; if (def && SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &d)) && SUCCEEDED(d->GetId(&s))) { *def = s; CoTaskMemFree(s); }
-  UINT n = 0; if (FAILED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &c))) return v; c->GetCount(&n);
+  UINT n = 0; if (FAILED(en->EnumAudioEndpoints(way, DEVICE_STATE_ACTIVE, &c))) return v; c->GetCount(&n);
   for (UINT i = 0; i < n; i++) { if (FAILED(c->Item(i, &d)) || FAILED(d->GetId(&s))) continue; Out o; o.id = s; CoTaskMemFree(s); Com<IPropertyStore> p; PROPVARIANT pv; PropVariantInit(&pv); if (SUCCEEDED(d->OpenPropertyStore(STGM_READ, &p)) && SUCCEEDED(p->GetValue(PKEY_Device_FriendlyName, &pv)) && pv.vt == VT_LPWSTR) o.name = pv.pwszVal; PropVariantClear(&pv); o.mixer = isMixer(o.name); Com<IMeter> m; if (SUCCEEDED(d->Activate(__uuidof(IMeter), CLSCTX_ALL, nullptr, (void**)&m))) m->GetPeakValue(&o.peak); v.push_back(o); }
   return v;
 }
@@ -116,20 +121,22 @@ static std::wstring chooseOut(const std::wstring& current) {     // with a mixer
   if (!p) { p = find(def); if (p && p->mixer) { Out* best = nullptr; for (auto& o : v) if (!o.mixer && (!best || o.peak > best->peak)) best = &o; Out* cur = find(current); if (cur && !cur->mixer && (!best || best->peak < .001f || cur->peak > .0001f)) best = cur; if (best) p = best; } }
   if (!p) return def; std::lock_guard<std::mutex> l(nm); srcName = p->name; return p->id;
 }
+std::vector<std::pair<std::wstring, std::wstring>> micInputs() { std::vector<std::pair<std::wstring, std::wstring>> r; for (auto& o : outs(nullptr, eCapture)) r.push_back({o.id, o.name}); return r; } void setMic(const std::wstring& s) { std::lock_guard<std::mutex> l(nm); cfg.micId = s; } static std::wstring pickedMic() { std::lock_guard<std::mutex> l(nm); return cfg.micId; }
 static bool micWanted() { return cfg.mic || cfg.autoMe; }
 static void audioThread(Audio* a, bool mic) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); std::wstring id; std::vector<int16_t> got; const bool testIn = !mic && getenv("NABBED_PCM");
   while (!quit) {
-    if (!active || (mic && !micWanted())) { if (a->cap) a->reset(false); Sleep(200); continue; }
+    if (!active || (mic && !micWanted())) { if (a->cap) a->reset(0); Sleep(200); continue; } const int room = keepSecs() + 30;
     Com<IAudioClient> ac; Com<IMMDeviceEnumerator> en; Com<IMMDevice> d; bool ok = false; HRESULT why = E_FAIL;
-    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en))) { if (mic) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); else { id = chooseOut(id); if (testIn) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); else if (!id.empty()) en->GetDevice(id.c_str(), &d); }
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en))) { const std::wstring want = mic ? pickedMic() : L""; if (mic) { if (want.empty() || FAILED(en->GetDevice(want.c_str(), &d)) || !d) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); } else { id = chooseOut(id); if (testIn) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); else if (!id.empty()) en->GetDevice(id.c_str(), &d); }
       if (d && SUCCEEDED(why = d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&ac))) ok = SUCCEEDED(why = ac->Initialize(AUDCLNT_SHAREMODE_SHARED, (mic || testIn ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK) | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 10000000, 0, &kFmt, nullptr)); }
     Com<IAudioCaptureClient> cc; if (!ok || FAILED(ac->GetService(__uuidof(IAudioCaptureClient), (void**)&cc)) || FAILED(ac->Start())) { logf("%s unavailable: %08lx, device found: %d", mic ? "microphone" : "sound", why, d.p != nullptr); Sleep(3000); continue; }
-    if (!a->cap) a->reset(true); HRESULT hr = S_OK; React re; int lost = 0; int64_t look = now100(); std::wstring chosen = picked(); logf("%s: %ls", mic ? "microphone on" : "recording sound from", mic ? L"" : soundName().c_str());
+    if (a->cap < room * 48000ll) a->reset(room); HRESULT hr = S_OK; const std::wstring mine = mic ? pickedMic() : L""; React re; int lost = 0; int64_t look = now100(); std::wstring chosen = picked(); logf("%s: %ls", mic ? "microphone on" : "recording sound from", mic ? L"" : soundName().c_str());
     while (!quit && active && SUCCEEDED(hr) && (!mic || micWanted())) {
       Sleep(40); UINT32 n = 0; got.clear();
       while (SUCCEEDED(hr = cc->GetNextPacketSize(&n)) && n) { BYTE* p; DWORD fl; if (FAILED(hr = cc->GetBuffer(&p, &n, &fl, nullptr, nullptr))) break; if (fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) lost++; size_t at = got.size(); got.resize(at + n * 2); if (!(fl & AUDCLNT_BUFFERFLAGS_SILENT)) memcpy(&got[at], p, n * 4); cc->ReleaseBuffer(n); }
       if (!got.empty()) { int k = int(got.size() / 2); a->put(now100(), got.data(), k); if (mic && cfg.autoMe && re.feed(got.data(), k, cfg.picky)) reacted(L"You got loud"); if (!mic && cfg.autoGame && re.feed(got.data(), k, cfg.picky)) reacted(L"Loud moment"); }
+      if (a->cap < (keepSecs() + 20) * 48000ll || (mic && mine != pickedMic())) break;   // longer clips were asked for, or another microphone
       if (!mic && now100() - look > 20000000) { look = now100(); std::wstring want = chooseOut(id); if (want != id || chosen != picked()) break; }          // headset switched, or a different source picked
     }
     ac->Stop(); logf("%s stopped, %d gaps, %d dropouts", mic ? "microphone" : "sound", a->gaps, lost);
@@ -175,6 +182,7 @@ static bool runsAsAdmin(HWND w) {
   if (up(GetCurrentProcess())) return false; DWORD pid = 0; GetWindowThreadProcessId(w, &pid); HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!p) return false; bool r = up(p); CloseHandle(p); return r;
 }
 
+#include "record.h"
 // ---------- encoder: the graphics card's own video block, with Windows' software one as a last resort ----------
 struct Encoder {
   Com<IMFTransform> t; Com<IMFMediaEventGenerator> ev; Com<ICodecAPI> api; bool async = false, hw = false; int codec = 0; DWORD in = 0, out = 0; int w, h, fps, need = 0; int64_t lastKey = 0, asked = 0; std::atomic<int> outs{0}; std::deque<std::pair<int64_t, float>> tags; Bytes seq; Com<IMFMediaType> ot;
@@ -238,7 +246,7 @@ struct Session {
     for (auto& y : tries) { size(y.res, y.codec ? 8192 : 4096); fps = y.fps; if (!gpuPath()) break; Settings z = cfg; z.av1 = y.codec; if (enc.open(mgr, w, h, fps, bitrateOf(z, w, h, fps), y.codec, true)) { hw = true; break; } logf("not supported by this graphics card: %dx%d %d fps codec %d", w, h, fps, y.codec); }
     if (!hw) { size(720, 1280); fps = 30; if (!enc.open(nullptr, w, h, fps, 4000000, 0, false)) { logf("no H.264 encoder on this PC"); return false; } }
     software = !hw; D3D11_TEXTURE2D_DESC t = {(UINT)sw, (UINT)sh, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0}; if (!hw && FAILED(dev->CreateTexture2D(&t, nullptr, &stage))) return false;
-    logf("capture %dx%d -> %dx%d hw=%d codec=%d", sw, sh, w, h, hw, enc.codec); std::lock_guard<std::mutex> l(mx); if (!ring.empty() && (vw != w || vh != h || isCodec != enc.codec || hdr != enc.seq)) ring.clear(); hdr = enc.seq; vw = w; vh = h; vf = fps; isCodec = enc.codec; et = std::thread([this]{ encodeLoop(); }); return true;
+    logf("capture %dx%d -> %dx%d hw=%d codec=%d", sw, sh, w, h, hw, enc.codec); std::lock_guard<std::mutex> l(mx); if (!ring.empty() && (vw != w || vh != h || isCodec != enc.codec || hdr != enc.seq)) ring.clear(), feedGen++; hdr = enc.seq; vw = w; vh = h; vf = fps; isCodec = enc.codec; et = std::thread([this]{ encodeLoop(); }); return true;
   }
   bool rejoin() {                                          // Windows interrupted the screen feed: pick it up again, keep everything recorded so far
     dup.reset(); for (int i = 0; i < 60 && !quit; i++) { HRESULT hr = o1->DuplicateOutput(dev, &dup); if (SUCCEEDED(hr)) { DXGI_OUTDUPL_DESC d; dup->GetDesc(&d); return int(d.ModeDesc.Width) == sw && int(d.ModeDesc.Height) == sh; } if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) return false; Sleep(i < 10 ? 10 : 50); } return false;
@@ -264,12 +272,14 @@ struct Session {
     if (!peekAge) { if (t - peekAt < int64_t(every) * 10000 || greyNew) return; peekAt = t; ctx->CopyResource(peek, tex); peekAge = 1; return; }
     if (++peekAge < 4) return; D3D11_MAPPED_SUBRESOURCE m; HRESULT hr = ctx->Map(peek, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m); if (hr == DXGI_ERROR_WAS_STILL_DRAWING && peekAge < 60) return; peekAge = 0; if (FAILED(hr)) return; offer((BYTE*)m.pData, m.RowPitch, w, h); ctx->Unmap(peek, 0);
   }
+  Com<ID3D11Texture2D> snap; int snapAge = 0; void grab(ID3D11Texture2D* x) { if (!snap) { D3D11_TEXTURE2D_DESC d; x->GetDesc(&d); if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM) return; d.BindFlags = 0; d.MiscFlags = 0; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED(dev->CreateTexture2D(&d, nullptr, &snap))) return; } ctx->CopyResource(snap, x); snapAge = 1; }
+  void collect() { if (!snapAge || ++snapAge < 4) return; D3D11_MAPPED_SUBRESOURCE m; HRESULT hr = ctx->Map(snap, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m); if (hr == DXGI_ERROR_WAS_STILL_DRAWING && snapAge < 90) return; snapAge = 0; if (SUCCEEDED(hr)) { keepPicture((const uint8_t*)m.pData, int(m.RowPitch), sw, sh); ctx->Unmap(snap, 0); } snap.reset(); }
   enum R { Ok, Lost, Dead };
   int count = 0; int64_t shown = 0;                        // how many frames the game has shown since the last look, and when the newest one appeared
   R frame(int64_t t, float rate) {
-    if (dead) return Dead; count = 0; Com<IDXGIResource> r; DXGI_OUTDUPL_FRAME_INFO fi; HRESULT hr = dup->AcquireNextFrame(0, &fi, &r); if (hr == DXGI_ERROR_WAIT_TIMEOUT) return Ok; if (FAILED(hr)) return Lost;
+    if (dead) return Dead; count = 0; collect(); Com<IDXGIResource> r; DXGI_OUTDUPL_FRAME_INFO fi; HRESULT hr = dup->AcquireNextFrame(0, &fi, &r); if (hr == DXGI_ERROR_WAIT_TIMEOUT) return Ok; if (FAILED(hr)) return Lost;
     if (!fi.LastPresentTime.QuadPart) { dup->ReleaseFrame(); return Ok; } static LARGE_INTEGER f = []{ LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }(); shown = fi.LastPresentTime.QuadPart / f.QuadPart * 10000000 + fi.LastPresentTime.QuadPart % f.QuadPart * 10000000 / f.QuadPart; count = std::max<int>(1, fi.AccumulatedFrames);
-    size_t waiting; { std::lock_guard<std::mutex> l(qm); waiting = jobs.size(); } if (waiting > N - 4 || (hw && made - enc.outs > N - 3)) { dropped++; dup->ReleaseFrame(); return Ok; } Com<ID3D11Texture2D> x; r.as(x); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s);
+    if (shotWanted && !snapAge) { Com<ID3D11Texture2D> y; if (SUCCEEDED(r.as(y))) { shotWanted = false; grab(y); } } size_t waiting; { std::lock_guard<std::mutex> l(qm); waiting = jobs.size(); } if (waiting > N - 4 || (hw && made - enc.outs > N - 3)) { dropped++; dup->ReleaseFrame(); return Ok; } Com<ID3D11Texture2D> x; r.as(x); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s);
     if (hw) { D3D11_VIDEO_PROCESSOR_STREAM st = {}; st.Enable = TRUE; int i = made % N; Com<ID3D11VideoProcessorInputView> live; bool done = false;
       if (direct) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC id = {}; id.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (SUCCEEDED(vd->CreateVideoProcessorInputView(x, ve, &id, &live))) { st.pInputSurface = live; done = SUCCEEDED(vc->VideoProcessorBlt(vp, ov[i], 0, 1, &st)); } if (!done) { direct = false; logf("using the two-step copy"); } }
       if (!done) { ctx->CopyResource(src, x); st.pInputSurface = iv; if (FAILED(vc->VideoProcessorBlt(vp, ov[i], 0, 1, &st))) { dup->ReleaseFrame(); return Dead; } }
@@ -287,21 +297,22 @@ static void testFeed(const char* file) {                 // NABBED_TEST=<file.h2
   for (auto& n : mux::split(e.data(), e.size())) { int t = mux::type(n, false); if (vcl) { v.push_back({cur, 0, key}); cur = std::make_shared<Bytes>(); vcl = key = false; } const uint8_t sc[] = {0,0,0,1}; cur->insert(cur->end(), sc, sc + 4); cur->insert(cur->end(), n.p, n.p + n.n); if (t == 5 || t == 1) vcl = true; if (t == 5) key = true; } if (vcl) v.push_back({cur, 0, key});
   { std::lock_guard<std::mutex> l(mx); vw = 640; vh = 360; vf = 60; isCodec = 0; gameName = L"Test Game"; } setGame(L"Test Game", true); setGame(L"Valheim", true); setGame(L"Elden Ring", true); setGame(L"Minecraft", false); if (const char* g = getenv("NABBED_GAME")) for (int q = 0; q < kGameCount; q++) if (!strcmp(kGames[q].id, g)) profile = q; reRule(); active = true; session = time(nullptr); int64_t t0 = now100();
   for (size_t i = 0; !quit; i++) { int64_t t = t0 + int64_t(i) * 10000000 / 60; while (now100() < t) Sleep(2); Pkt p = v[i % v.size()]; if (getenv("NABBED_GAP") && i % 120 == 119) { Sleep(900); t0 += 9000000; } p.t = t; push(p); if (const char* y = getenv("NABBED_SAY")) if (i == 1200 || i == 1212) screenSays(i == 1200 ? std::wstring(y, y + strlen(y)) : L"");
-    dueMoments(); if (const char* y = getenv("NABBED_HITS")) { int n = atoi(y); static const double at[] = {20, 24, 33, 47, 62}; for (int q = 0; q < n && q < 5; q++) if (i == size_t(at[q] * 60)) moment(q == 1 ? L"Triple kill" : L"Double kill"); } if (!getenv("NABBED_PCM") && i % 6 == 0) { if (!sys.cap) sys.reset(true); int16_t z[9600]; double q = i / 60.0, amp = .06 + .5 * std::pow(std::fabs(std::sin(q * 1.3) * std::sin(q * .37 + 1)), 2) + .25 * ((i / 6) % 7 == 0); for (int c = 0; c < 4800; c++) z[c*2] = z[c*2+1] = int16_t(amp * 26000 * std::sin(c * .06)); sys.put(t + 1000000, z, 4800); } } active = false;
+    if (shotWanted.exchange(false)) { std::vector<uint8_t> z(1280 * 720 * 4); for (int q = 0; q < 1280 * 720; q++) z[q*4] = uint8_t(90 + q / 1280 / 5), z[q*4+1] = uint8_t(60 + q % 1280 / 12), z[q*4+2] = 190; keepPicture(z.data(), 1280 * 4, 1280, 720); }
+    dueMoments(); if (const char* y = getenv("NABBED_HITS")) { int n = atoi(y); static const double at[] = {20, 24, 33, 47, 62}; for (int q = 0; q < n && q < 5; q++) if (i == size_t(at[q] * 60)) moment(q == 1 ? L"Triple kill" : L"Double kill"); } if (!getenv("NABBED_PCM") && i % 6 == 0) { if (!sys.cap) sys.reset(keepSecs() + 30); int16_t z[9600]; double q = i / 60.0, amp = .06 + .5 * std::pow(std::fabs(std::sin(q * 1.3) * std::sin(q * .37 + 1)), 2) + .25 * ((i / 6) % 7 == 0); for (int c = 0; c < 4800; c++) z[c*2] = z[c*2+1] = int16_t(amp * 26000 * std::sin(c * .06)); sys.put(t + 1000000, z, 4800); } } active = false;
 }
 
 static void videoThread() {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); DWORD ix = 0; AvSetMmThreadCharacteristicsW(L"Capture", &ix);   // Windows keeps a slice of the processor free for this, even under a heavy game
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); if (auto* tf = getenv("NABBED_TEST")) testFeed(tf);
   HWND gw = nullptr; std::unique_ptr<Session> s; HMONITOR mon = nullptr; Settings used; Pacer pace; Rate rate; double now_ = 60; bool fresh = true; int64_t lastGuard = 0, away = 0, lastCheck = 0; HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2 /*high resolution*/, TIMER_ALL_ACCESS); if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
-  auto end = [&]{ s.reset(); active = false; profile = -1; gw = nullptr; { std::lock_guard<std::mutex> l(sm); spans.clear(); } clearRing(); std::lock_guard<std::mutex> l(mx); gameName.clear(); hdr.clear(); }; bool here = false; int fails = 0, blips = 0; DWORD gpid = 0; int64_t blipLog = 0;
+  auto end = [&]{ s.reset(); record(false); desk = false; active = false; profile = -1; gw = nullptr; { std::lock_guard<std::mutex> l(sm); spans.clear(); } clearRing(); std::lock_guard<std::mutex> l(mx); gameName.clear(); hdr.clear(); }; bool here = false; int fails = 0, blips = 0; DWORD gpid = 0; int64_t blipLog = 0;
   while (!quit) {
     int64_t t = now100(); dueMoments();
-    if (t - lastCheck > 5000000) { lastCheck = t; HWND w = nullptr; HMONITOR m = nullptr; std::wstring name; bool g = !paused && findGame(w, m, name) && allowed(name);
+    if (t - lastCheck > 5000000) { lastCheck = t; HWND w = nullptr; HMONITOR m = nullptr; std::wstring name; bool g = !paused && findGame(w, m, name) && allowed(name); if (!g && !paused && cfg.desktop && (!s || desk) && (w = GetShellWindow())) { m = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY); name = L"Desktop"; g = true; }
       DWORD pid = 0; if (g) GetWindowThreadProcessId(w, &pid);
       if (g && s && (w == gw || pid == gpid) && m == mon) { gw = w; if (!here) { s->enc.key(); fresh = true; } here = true; away = 0; if (!guarded && t - lastGuard > 100000000) { lastGuard = t; guarded = hasAntiCheat(w); } }
-      else if (g) { if (pid != gpid || !s) { if (pid != gpid) end(); } s.reset(); s.reset(new Session); { std::lock_guard<std::mutex> l(mx); gameName = name; } guarded = true; if (s->open(m)) { gw = w; gpid = pid; guarded = hasAntiCheat(w); adminGame = !guarded && runsAsAdmin(w); if (adminGame) logf("this game runs as administrator"); mon = m; here = true; away = 0; used = cfg; fresh = true; { DWORD q = 0; wchar_t pb[1024] = L""; DWORD pn = 1024; GetWindowThreadProcessId(w, &q); if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, q)) { QueryFullProcessImageNameW(ph, 0, pb, &pn); CloseHandle(ph); } profile = gameOf(PathFindFileNameW(pb)); reRule(); if (profile >= 0) logf("known game: %s, triggers %d", kGames[profile].id, triggers(kGames[profile].id)); } active = true; static DWORD sp = 0; if (sp != pid || !session) { sp = pid; FILETIME ft; GetSystemTimeAsFileTime(&ft); session = int64_t(uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime); } fails = 0; logf("buffering %ls", name.c_str()); } else { end(); if (++fails > 3) Sleep(5000); } }
-      else { here = false; if (s) { if (!away) away = t; if (paused || !IsWindow(gw) || t - away > 1200000000ll) { logf("stopped"); end(); } } else if (active) end(); }      // keep the moment for 2 min after alt-tab
+      else if (g) { if (pid != gpid || !s) { if (pid != gpid) end(); } s.reset(); s.reset(new Session); { std::lock_guard<std::mutex> l(mx); gameName = name; } guarded = true; desk = cfg.desktop && w == GetShellWindow(); if (s->open(m)) { gw = w; gpid = pid; guarded = hasAntiCheat(w); adminGame = !guarded && runsAsAdmin(w); if (adminGame) logf("this game runs as administrator"); mon = m; here = true; away = 0; used = cfg; fresh = true; { DWORD q = 0; wchar_t pb[1024] = L""; DWORD pn = 1024; GetWindowThreadProcessId(w, &q); if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, q)) { QueryFullProcessImageNameW(ph, 0, pb, &pn); CloseHandle(ph); } profile = gameOf(PathFindFileNameW(pb)); reRule(); if (profile >= 0) logf("known game: %s, triggers %d", kGames[profile].id, triggers(kGames[profile].id)); } active = true; static DWORD sp = 0; if (sp != pid || !session) { sp = pid; FILETIME ft; GetSystemTimeAsFileTime(&ft); session = int64_t(uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime); } fails = 0; logf("buffering %ls", name.c_str()); } else { end(); if (++fails > 3) Sleep(5000); } }
+      else { here = false; if (s) { if (!away) away = t; if (paused || !IsWindow(gw) || (t - away > 1200000000ll && !recOn) || (desk && !cfg.desktop)) { logf("stopped"); end(); } } else if (active) end(); }      // keep the moment for 2 min after alt-tab
       if (s && (used.quality != cfg.quality || used.av1 != cfg.av1 || used.res != cfg.res || used.fps != cfg.fps)) { logf("recording settings changed"); end(); gpid = 0; } isAway = s && !here; }
     if (!s || !here) { Sleep(s ? 100 : 500); continue; }
     if (fresh) { fresh = false; now_ = evenRate(s->hz, s->fps); pace.start(now_, t); rate = Rate(); s->dropped = 0; std::lock_guard<std::mutex> l(mx); vf = int(now_ + .5); logf("screen %.2f Hz, recording %.2f fps", s->hz, now_); }
@@ -321,7 +332,7 @@ static bool cut(int64_t from, int64_t to, Snap& o, std::vector<int64_t>& clock) 
 static void finish(Snap& o, const std::vector<int64_t>& clock) {   // even picture timing, and sound laid underneath it
   std::vector<int64_t> t; std::vector<float> f; for (auto& p : o.v) { t.push_back(p.a); f.push_back(p.fps); } evenTimes(t, f); for (size_t i = 0; i < t.size(); i++) o.v[i].t = t[i]; size_t total = size_t(t.back() / 625 * 3 + 800); o.pcm.assign(total * 2, 0); std::vector<int16_t> part;
   for (size_t i = 0; i < o.v.size();) { size_t j = i; while (j + 1 < o.v.size() && clock[j+1] - clock[j] < 50000000) j++; size_t at = std::min(total, size_t(t[i] / 625 * 3)), to = j + 1 < o.v.size() ? std::min(total, size_t(t[j+1] / 625 * 3)) : total;   // only long breaks (alt-tab) are cut out
-    part.assign((to - at) * 2, 0); sys.mix(clock[i], part); if (cfg.mic) { o.own.resize(total * 2); o.voice.resize(total * 2); std::copy(part.begin(), part.end(), o.own.begin() + at * 2); std::vector<int16_t> v(part.size(), 0); micr.mix(clock[i], v); std::copy(v.begin(), v.end(), o.voice.begin() + at * 2); for (size_t k = 0; k < v.size(); k++) part[k] = int16_t(std::clamp(part[k] + v[k], -32768, 32767)); } std::copy(part.begin(), part.end(), o.pcm.begin() + at * 2); i = j + 1; }
+    part.assign((to - at) * 2, 0); sys.mix(clock[i], part); if (cfg.mic) { o.own.resize(total * 2); o.voice.resize(total * 2); std::copy(part.begin(), part.end(), o.own.begin() + at * 2); std::vector<int16_t> v(part.size(), 0); micr.mix(clock[i], v); voiceGain(v); std::copy(v.begin(), v.end(), o.voice.begin() + at * 2); for (size_t k = 0; k < v.size(); k++) part[k] = int16_t(std::clamp(part[k] + v[k], -32768, 32767)); } std::copy(part.begin(), part.end(), o.pcm.begin() + at * 2); i = j + 1; }
 }
 static int64_t back(int secs) { std::lock_guard<std::mutex> l(mx); if (ring.empty()) return 0; int64_t end = ring.back().a; size_t k = ring.size() - 1; while (k > 0 && ring[k].a > end - secs * 10000000ll) k--; return ring[k].t; }
 bool snapshot(int secs, Snap& o) { std::vector<int64_t> c; int64_t f = back(secs); if (!f || !cut(f, INT64_MAX, o, c)) return false; Sleep(90); finish(o, c); return true; }
@@ -332,34 +343,26 @@ bool levels(float* o, int n, double secs) {
   int64_t end; { std::lock_guard<std::mutex> l(mx); if (ring.empty()) return false; end = ring.back().t; } std::lock_guard<std::mutex> l(sys.m); if (!sys.cap || !sys.next) return false; int64_t e = end / 625 * 3, a = e - int64_t(secs * 48000), step = int64_t(secs * 48000) / n;
   for (int i = 0; i < n; i++) { int pk = 0; for (int64_t q = a + i * step; q < a + (i + 1) * step; q += 37) if (q >= 0 && q < sys.next && q >= sys.next - sys.cap) pk = std::max(pk, std::abs(int(sys.b[q % sys.cap * 2]))); o[i] = pk / 32768.f; } return true;
 }
-static void aac(const std::vector<int16_t>& pcm, AacTrack& a) {
-  static const CLSID enc = {0x93AF0C51, 0x2275, 0x45d2, {0xA3, 0x5B, 0xF2, 0xBA, 0x21, 0xCA, 0xED, 0x00}}; Com<IMFTransform> t; if (FAILED(CoCreateInstance(enc, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMFTransform), (void**)&t))) { logf("no AAC encoder"); return; }
-  Com<IMFMediaType> i, o; MFCreateMediaType(&i); MFCreateMediaType(&o); for (auto* m : {i.p, o.p}) { m->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio); m->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16); m->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000); m->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2); }
-  i->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM); i->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, 4); i->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 192000); o->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC); o->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 20000); o->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
-  if (FAILED(t->SetInputType(0, i, 0)) || FAILED(t->SetOutputType(0, o, 0))) { logf("AAC setup failed"); return; } Com<IMFMediaType> c; t->GetOutputCurrentType(0, &c); UINT32 n = 0; c->GetBlobSize(MF_MT_USER_DATA, &n); if (n > 12) { Bytes u(n); c->GetBlob(MF_MT_USER_DATA, u.data(), n, nullptr); a.asc.assign(u.begin() + 12, u.begin() + std::min<UINT32>(n, 14)); } else a.asc = {0x11, 0x90};
-  t->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0); t->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
-  auto pull = [&]{ for (;;) { MFT_OUTPUT_STREAM_INFO si = {}; t->GetOutputStreamInfo(0, &si); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s); MFCreateMemoryBuffer(std::max<DWORD>(si.cbSize, 8192), &b); s->AddBuffer(b); MFT_OUTPUT_DATA_BUFFER ob = {0, s, 0, nullptr}; DWORD st; if (FAILED(t->ProcessOutput(0, 1, &ob, &st))) return; BYTE* d; DWORD l; b->Lock(&d, nullptr, &l); if (l) a.frames.emplace_back(d, d + l); b->Unlock(); } };
-  for (size_t p = 0; p < pcm.size(); p += 8192) { DWORD l = DWORD(std::min<size_t>(8192, pcm.size() - p) * 2); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s); MFCreateMemoryBuffer(l, &b); BYTE* d; b->Lock(&d, nullptr, nullptr); memcpy(d, &pcm[p], l); b->Unlock(); b->SetCurrentLength(l); s->AddBuffer(b); s->SetSampleTime(int64_t(p / 2) * 10000000 / 48000); s->SetSampleDuration(int64_t(l / 4) * 10000000 / 48000); if (FAILED(t->ProcessInput(0, s, 0))) { logf("AAC input failed"); break; } pull(); }
-  t->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); t->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0); pull();
-}
+static void aac(const std::vector<int16_t>& pcm, AacTrack& a) { Aac e; if (!e.open()) return; a.asc = e.asc; e.feed(pcm); e.end(); a.frames.swap(e.out); }
 Bytes toMp4(const Snap& s, bool audio) { if (const char* f = audio ? getenv("NABBED_PCM") : nullptr) if (FILE* h = fopen(f, "wb")) { fwrite(s.pcm.data(), 2, s.pcm.size(), h); fclose(h); } std::vector<AacTrack> a(1); if (audio) { aac(s.pcm, a[0]); if (!s.voice.empty()) { a.resize(3); aac(s.own, a[1]); aac(s.voice, a[2]); } } return mux::write(s.v, s.hdr, s.w, s.h, s.codec, a); }
 // ---------- saving: one quiet worker with a queue, so nothing is ever skipped because another clip was still being written ----------
-struct Save { std::shared_ptr<Snap> s; std::vector<int64_t> clock; std::wstring why; bool automatic, done; SYSTEMTIME at; Marks marks; int64_t session; }; static std::mutex jm; static std::deque<Save> jobs_; static HANDLE jobEv; static std::thread jth;
+struct Save { std::shared_ptr<Picture> pic; std::shared_ptr<Snap> s; std::vector<int64_t> clock; std::wstring why; bool automatic, done; SYSTEMTIME at; Marks marks; int64_t session; }; static std::mutex jm; static std::deque<Save> jobs_; static HANDLE jobEv; static std::thread jth;
 static void note(const std::wstring& file, const Save& j) {   // one line per clip: when its moments happen, so an edit can be ready later
   std::wstring l = std::to_wstring(j.session) + L"\t" + file + L"\t"; wchar_t b[40]; const auto& v = j.s->v; swprintf(b, 40, L"%.3f", (v.back().t - v[0].t) / 1e7); l += b; for (auto& m : j.marks) { size_t i = 0; while (i + 1 < j.clock.size() && j.clock[i] < m.first) i++; if (i >= v.size()) continue; swprintf(b, 40, L"\t%.3f|", (v[i].t - v[0].t) / 1e7); l += b + m.second; } l += L"\n"; std::string u(l.size() * 4, 0); u.resize(WideCharToMultiByte(CP_UTF8, 0, l.c_str(), int(l.size()), &u[0], int(u.size()), nullptr, nullptr)); if (FILE* f = _wfopen((dataDir() + L"\\moments.txt").c_str(), L"ab")) { fwrite(u.data(), 1, u.size(), f); fclose(f); } }
 static bool enqueue(std::shared_ptr<Snap> given, int64_t from, int64_t to, const std::wstring& why, bool automatic, const Marks& marks) {
   Save j; j.marks = marks; j.session = session; j.why = why; j.automatic = automatic; j.done = given != nullptr; GetLocalTime(&j.at); if (given) j.s = given; else { j.s = std::make_shared<Snap>(); if (!cut(from, to, *j.s, j.clock)) { logf("nothing to save for %ls", why.c_str()); return false; } } { std::lock_guard<std::mutex> l(jm); jobs_.push_back(std::move(j)); } SetEvent(jobEv); return true;
 }
+static void keepPicture(const uint8_t* d, int pitch, int w, int h) { Save j; j.automatic = false; j.done = true; GetLocalTime(&j.at); j.session = session; j.pic = std::make_shared<Picture>(); auto& p = *j.pic; p.w = w; p.h = h; p.px.resize(size_t(w) * h * 3); for (int y = 0; y < h; y++) { const uint8_t* s = d + size_t(y) * pitch; uint8_t* o = &p.px[size_t(y) * w * 3]; for (int x = 0; x < w; x++) o[x*3] = s[x*4], o[x*3+1] = s[x*4+1], o[x*3+2] = s[x*4+2]; } p.game = game(); { std::lock_guard<std::mutex> l(jm); jobs_.push_back(std::move(j)); } SetEvent(jobEv); }
 static void saveThread() {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-  for (;;) { Save j; { std::lock_guard<std::mutex> l(jm); if (!jobs_.empty()) { j = std::move(jobs_.front()); jobs_.pop_front(); } } if (!j.s) { if (quit) break; WaitForSingleObject(jobEv, 1000); continue; }
-    Snap& s = *j.s; if (!j.done) { Sleep(90); finish(s, j.clock); } Bytes m = toMp4(s, true); bool ok = false; std::wstring dir = clipsDir() + L"\\" + s.game, why = j.why; for (auto& c : why) if (wcschr(L"<>:\"/\\|?*+", c)) c = L' '; SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr); wchar_t nm[64]; swprintf(nm, 64, L" %04d-%02d-%02d %02d.%02d.%02d", j.at.wYear, j.at.wMonth, j.at.wDay, j.at.wHour, j.at.wMinute, j.at.wSecond);
-    std::wstring f, tail = (j.automatic ? (why.empty() ? L"" : L" - " + why) + L" auto" : L"") + L".mp4"; for (int n = 1; n < 50; n++) { f = dir + L"\\" + s.game + nm + (n > 1 ? L" (" + std::to_wstring(n) + L")" : L"") + tail; if (!PathFileExistsW(f.c_str())) break; } std::wstring tmp = f + L".part";
+  for (;;) { Save j; { std::lock_guard<std::mutex> l(jm); if (!jobs_.empty()) { j = std::move(jobs_.front()); jobs_.pop_front(); } } if (j.pic) { const std::wstring f = stamped(j.pic->game.empty() ? L"Game" : j.pic->game, j.at, L".png"); const bool ok = savePng(*j.pic, f); logf("screenshot %s", ok ? "ok" : "FAILED"); if (!ok) DeleteFileW(f.c_str()); PostMessageW(hMain, WM_APP_SAVED, ok ? 4 : 3, 0); continue; } if (!j.s) { if (quit) break; WaitForSingleObject(jobEv, 1000); continue; }
+    Snap& s = *j.s; if (!j.done) { Sleep(90); finish(s, j.clock); } Bytes m = toMp4(s, true); bool ok = false; std::wstring why = j.why; for (auto& c : why) if (wcschr(L"<>:\"/\\|?*+", c)) c = L' ';
+    std::wstring tail = (j.automatic ? (why.empty() ? L"" : L" - " + why) + L" auto" : L"") + L".mp4"; std::wstring f = stamped(s.game, j.at, tail), tmp = f + L".part";
     HANDLE h = m.empty() ? INVALID_HANDLE_VALUE : CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (h != INVALID_HANDLE_VALUE) { DWORD wr = 0; ok = WriteFile(h, m.data(), DWORD(m.size()), &wr, nullptr) && wr == m.size(); CloseHandle(h); if (ok) ok = MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING); if (!ok) DeleteFileW(tmp.c_str()); }
-    int held_ = 0; for (size_t i = 1; i < s.v.size(); i++) held_ += s.v[i].t - s.v[i-1].t > int64_t(1.5e7 / s.v[i].fps); logf("save %s: %ls %.1f s, %zu bytes, %zu frames at %.1f fps, %d held, %dx%d codec %d", ok ? "ok" : "FAILED", j.automatic ? j.why.c_str() : L"by key", (s.v.back().t - s.v[0].t) / 1e7, m.size(), s.v.size(), s.v.back().fps, held_, s.w, s.h, s.codec); if (ok) { saved++; note(f, j); } PostMessageW(hMain, WM_APP_SAVED, ok, 0); }
+    int held_ = 0; for (size_t i = 1; i < s.v.size(); i++) held_ += s.v[i].t - s.v[i-1].t > int64_t(1.5e7 / s.v[i].fps); logf("save %s: %ls %.1f s, %zu bytes, %zu frames at %.1f fps, %d held, %dx%d codec %d", ok ? "ok" : "FAILED", j.automatic ? j.why.c_str() : L"by key", (s.v.back().t - s.v[0].t) / 1e7, m.size(), s.v.size(), s.v.back().fps, held_, s.w, s.h, s.codec); if (ok) { saved++; note(f, j); tidySoon(); } PostMessageW(hMain, WM_APP_SAVED, ok, 0); }
   MFShutdown(); CoUninitialize();
 }
 bool saveClip(std::shared_ptr<Snap> given) { int64_t t = now100(); if (t - lastSave < 5000000) return false; lastSave = t; int64_t f = given ? 0 : back(cfg.seconds); return (given || f) && enqueue(given, f, INT64_MAX, L"", false); }
-void start() { loadGames(); reRule(); jobEv = CreateEventW(nullptr, FALSE, FALSE, nullptr); jth = std::thread(saveThread); greyEv = CreateEventW(nullptr, FALSE, FALSE, nullptr); wth = std::thread(wordThread); fth = std::thread(friendsThread); vth = std::thread(videoThread); ath = std::thread(audioThread, &sys, false); mth = std::thread(audioThread, &micr, true); }
-void stop() { quit = true; vth.join(); ath.join(); mth.join(); fth.join(); wth.join(); SetEvent(jobEv); jth.join(); }
+void start() { loadGames(); reRule(); recEv = CreateEventW(nullptr, FALSE, FALSE, nullptr); rth = std::thread(recordThread); jobEv = CreateEventW(nullptr, FALSE, FALSE, nullptr); jth = std::thread(saveThread); greyEv = CreateEventW(nullptr, FALSE, FALSE, nullptr); wth = std::thread(wordThread); fth = std::thread(friendsThread); vth = std::thread(videoThread); ath = std::thread(audioThread, &sys, false); mth = std::thread(audioThread, &micr, true); }
+void stop() { quit = true; recOn = false; SetEvent(recEv); rth.join(); vth.join(); ath.join(); mth.join(); fth.join(); wth.join(); SetEvent(jobEv); jth.join(); }
 }
