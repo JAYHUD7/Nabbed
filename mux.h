@@ -117,6 +117,21 @@ inline Bytes write(const std::vector<Pkt>& pk, const Bytes& seqHdr, int width, i
   w.u32(uint32_t(8 + at)); w.s("mdat"); w.b.reserve(w.b.size() + at); w.raw(vd.data(), vd.size()); for (auto& t : tracks) for (auto& f : t.frames) w.raw(f.data(), f.size());
   return std::move(w.b);
 }
+// The moments a clip can start at without re-encoding, in seconds, read from a file's index.
+inline std::vector<double> starts(FILE* f) {
+  Bytes m; uint64_t p = 0; auto seek = [&](uint64_t x) {
+#ifdef _WIN32
+    return !_fseeki64(f, int64_t(x), SEEK_SET);
+#else
+    return !fseeko(f, off_t(x), SEEK_SET);
+#endif
+  }; auto be = [](const uint8_t* b, int n) { uint64_t v = 0; while (n--) v = v << 8 | *b++; return v; };
+  for (int i = 0; i < 64; i++) { uint8_t b[16] = {}; if (!seek(p) || fread(b, 1, 16, f) < 8) break; uint64_t z = be(b, 4), h = 8; if (z == 1) z = be(b + 8, 8), h = 16; if (z < h) break; if (!memcmp(b + 4, "moov", 4)) { if (z > 200000000) break; m.resize(size_t(z - h)); if (!seek(p + h) || fread(m.data(), 1, m.size(), f) != m.size()) m.clear(); break; } p += z; }
+  using S = Nal; auto kids = [&](S s, const char* n) { std::vector<S> r; for (size_t i = 0; i + 8 <= s.n;) { const size_t z = size_t(be(s.p + i, 4)); if (z < 8 || z > s.n - i) break; if (!memcmp(s.p + i + 4, n, 4)) r.push_back({s.p + i + 8, z - 8}); i += z; } return r; }; auto one = [&](S s, const char* n) { auto v = kids(s, n); return v.empty() ? S{nullptr, 0} : v[0]; };
+  std::vector<double> o; for (auto& t : kids({m.data(), m.size()}, "trak")) {
+    const S d = one(t, "mdia"), h = one(d, "hdlr"), md = one(d, "mdhd"), st = one(one(d, "minf"), "stbl"), ss = one(st, "stss"), tt = one(st, "stts"); if (h.n < 12 || memcmp(h.p + 8, "vide", 4) || md.n < 24 || ss.n < 8 || tt.n < 8) continue; const double hz = double(be(md.p + (md.p[0] == 1 ? 20 : 12), 4)); if (hz <= 0) break;
+    const size_t nt = std::min<size_t>(size_t(be(tt.p + 4, 4)), (tt.n - 8) / 8), nk = std::min<size_t>(size_t(be(ss.p + 4, 4)), (ss.n - 8) / 4); size_t e = 0; uint64_t at = 0, n = 1; for (size_t k = 0; k < nk; k++) { const uint64_t w = be(ss.p + 8 + k * 4, 4); while (e < nt) { const uint64_t c = be(tt.p + 8 + e * 8, 4), q = be(tt.p + 12 + e * 8, 4); if (w < n + c) { o.push_back(double(at + (w - n) * q) / hz); break; } n += c; at += c * q; e++; } } break; }
+  return o; }
 // Writes a recording of any length straight to disk as it happens. Only the index is kept in memory, and it goes at the end.
 struct Stream {
   FILE* f = nullptr; uint64_t at = 0, box = 0; Head h; std::vector<Track> tr; int64_t last = -1; bool ok = false; ~Stream() { if (f) fclose(f); }

@@ -5,6 +5,7 @@
 #include "pace.h"
 #include "compose.h"
 #include "qr.h"
+#include "mux.h"
 #include "version.h"
 #include "icons.h"
 #include "scan.h"
@@ -210,7 +211,7 @@ void open() {
 }
 #ifdef NABBED_DEVBUILD
 static void devCommand(const std::wstring& c, const std::wstring& a) {
-  if (c == L"record") engine::record(a == L"on"); else if (c == L"shoot") engine::screenshot(); else if (c == L"ctrl") { BYTE k[256]; GetKeyboardState(k); k[VK_CONTROL] = a == L"on" ? 0x80 : 0; SetKeyboardState(k); } else if (c == L"watch") { for (auto& x : clips) if (x->path.find(a) != std::wstring::npos) { watch(x); break; } } else if (c == L"cpu") { static FILETIME k0, u0; static int64_t t0; FILETIME a, b, k, u; GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u); auto q = [](FILETIME f) { return int64_t(uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime); }; if (t0) logf("cpu: %.1f%% of one core", 100. * (q(k) + q(u) - q(k0) - q(u0)) / (now100() - t0)); k0 = k; u0 = u; t0 = now100(); } else if (c == L"av1") cfg.av1 = a == L"on"; else if (c == L"mem") { PROCESS_MEMORY_COUNTERS m = {sizeof m}; GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m); logf("memory: %.0f MB now, %.0f MB at most", m.WorkingSetSize / 1e6, m.PeakWorkingSetSize / 1e6); }
+  if (c == L"record") engine::record(a == L"on"); else if (c == L"shoot") engine::screenshot(); else if (c == L"ctrl") { BYTE k[256]; GetKeyboardState(k); k[VK_CONTROL] = a == L"on" ? 0x80 : 0; SetKeyboardState(k); } else if (c == L"watch") { for (auto& x : clips) if (x->path.find(a) != std::wstring::npos) { watch(x); break; } } else if (c == L"cpu") { static FILETIME k0, u0; static int64_t t0; FILETIME a, b, k, u; GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u); auto q = [](FILETIME f) { return int64_t(uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime); }; if (t0) logf("cpu: %.1f%% of one core", 100. * (q(k) + q(u) - q(k0) - q(u0)) / (now100() - t0)); k0 = k; u0 = u; t0 = now100(); } else if (c == L"first") { for (auto& x : clips) if (x->path.find(a) != std::wstring::npos) { media::first(x->path); break; } } else if (c == L"av1") cfg.av1 = a == L"on"; else if (c == L"mem") { PROCESS_MEMORY_COUNTERS m = {sizeof m}; GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m); logf("memory: %.0f MB now, %.0f MB at most", m.WorkingSetSize / 1e6, m.PeakWorkingSetSize / 1e6); }
   else if (c == L"theme") { cfg.theme = _wtoi(a.c_str()); setTheme(cfg.theme); } else if (c == L"seconds") cfg.seconds = _wtoi(a.c_str()); else if (c == L"mic") cfg.mic = a == L"on"; else if (c == L"limit") { cfg.limit = _wtoi(a.c_str()); } else logf("script: unknown command %ls", c.c_str()); }
 #include "dev/script.h"
 #endif
