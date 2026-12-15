@@ -31,6 +31,7 @@
 #include "feed.h"
 #include "sfx.h"
 #include "share.h"
+#include "talk.h"
 
 template <class T> struct Com {
   T* p = nullptr; Com() {} Com(const Com& o) : p(o.p) { if (p) p->AddRef(); } Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; } ~Com() { reset(); }
@@ -82,9 +83,10 @@ Bytes toMp4(const Snap&, bool audio);
 }
 namespace store { bool starred(const std::wstring&); void star(const std::wstring&, bool on); void renamed(const std::wstring& from, const std::wstring& to, bool folder); void tidy(); }
 namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool on); extern std::atomic<int> heard; }   // official live match data
-namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
+namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); bool get(const std::string& url, std::string& out, int64_t most, const std::function<bool(int64_t)>& tick); std::string sha256(const std::string&); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
 namespace share { std::wstring lock(const std::string& s); std::string unlock(const std::wstring& s); int post(const std::string& to, const std::wstring& file, const std::wstring& name, std::atomic<int>* pc = nullptr); }
+namespace talk { bool able(); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); bool hear(const std::vector<int16_t>& pcm, std::vector<Word>& out, std::atomic<bool>& stop); }
 namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); std::vector<feed::Word> words(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Snap> showing(); }
 namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool keyOk[kKeys], armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; extern std::atomic<bool> relocating; }

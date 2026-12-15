@@ -6,7 +6,7 @@ if not defined VSCMD_VER for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%
 if not exist out\dev mkdir out\dev
 if not exist out\com.nabbed.clips.streamDeckPlugin echo dev> out\com.nabbed.clips.streamDeckPlugin
 set N=%*
-if "%N%"=="" set N=engine media ui library ocr feeds setup phone store share
+if "%N%"=="" set N=engine media ui library ocr feeds setup phone store share talk
 set S=
 for %%f in (%N%) do call set S=%%S%% %%f.cpp
 cl /nologo /c /MP /std:c++17 /O1 /EHsc /utf-8 /W1 /DUNICODE /DNOMINMAX /wd4005 /DNABBED_DEVBUILD /FI dev\msvc.h /Foout\dev\ %S% || exit /b 1
