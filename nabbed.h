@@ -28,6 +28,9 @@
 #include "cut.h"
 #include "scan.h"
 #include "words.h"
+#include "feed.h"
+#include "sfx.h"
+#include "share.h"
 
 template <class T> struct Com {
   T* p = nullptr; Com() {} Com(const Com& o) : p(o.p) { if (p) p->AddRef(); } Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; } ~Com() { reset(); }
@@ -44,7 +47,7 @@ struct Settings {
   struct Key { UINT mod = MOD_ALT, key = 0; } keys[5] = {{}, {MOD_ALT, 'C'}, {MOD_ALT, 'X'}, {MOD_ALT, 'V'}, {MOD_ALT, 'B'}};   // by kSave, kReplay, kRecord, kShot
   bool desktop = false, chime = false; int limit = 0, micVol = 100, sort = 0; std::wstring micId, folder;   // limit: GB, 0 = no limit. folder: empty = Videos\Nabbed
   bool autoMe = false, autoFriends = false, autoGame = false; int picky = 0, packs = 0, tail = 5;   // what may be clipped without a key press: nothing, unless chosen
-  std::wstring words, me;                              // your own on-screen triggers ("a|b + c"), and your name in games
+  std::wstring words, me, discord;                              // your own on-screen triggers ("a|b + c"), and your name in games
   std::wstring sound;                                  // output to record; empty = choose automatically
   std::wstring ignore;                                 // extra exe names, comma separated
 };
@@ -81,7 +84,8 @@ namespace store { bool starred(const std::wstring&); void star(const std::wstrin
 namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool on); extern std::atomic<int> heard; }   // official live match data
 namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
-namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); }
+namespace share { std::wstring lock(const std::string& s); std::string unlock(const std::wstring& s); int post(const std::string& to, const std::wstring& file, const std::wstring& name, std::atomic<int>* pc = nullptr); }
+namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); std::vector<feed::Word> words(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Snap> showing(); }
 namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool keyOk[kKeys], armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; extern std::atomic<bool> relocating; }
 #ifdef NABBED_DEVBUILD
@@ -99,7 +103,7 @@ struct Bank { std::mutex m; std::map<std::wstring, cut::Pcm> v; void load(const 
 struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const std::wstring& file); void strip(const std::wstring& file, int want, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&, int, int)> got);
 struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; };   // at: time in the clip. T: time in the edit
 struct Reel { Reel(const cut::Project&, std::shared_ptr<Bank>, int boxW, int boxH); ~Reel(); void set(const cut::Project&); void seek(double); void play(bool); bool playing(); double pos(); bool shot(std::shared_ptr<Frame>& now, std::shared_ptr<Frame>& next); std::atomic<bool> failed{false}; struct I; I* i; };
-bool study(const std::wstring& file, const std::vector<Rule>& rules, scan::Signs& out, std::atomic<int>* percent, std::atomic<bool>* stop, Bank* bank = nullptr);   // watches and listens to a whole clip
+bool study(const std::wstring& file, const std::vector<Rule>& rules, scan::Signs& out, std::atomic<int>* percent, std::atomic<bool>* stop, Bank* bank = nullptr, const feed::Area* area = nullptr, const std::wstring& me = L"");   // area: where the kill feed is. Watches and listens to a whole clip
 bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop);
 void play(const engine::Snap&, HWND w, std::atomic<bool>& quit, std::function<void(const uint8_t*, int, int)> frame, int fw, int fh);
 }
