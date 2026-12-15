@@ -20,7 +20,7 @@ static bool is(const std::string& a, const char* s) { std::string t = std::strin
 static std::mutex km;
 static void update(bool force) {
   int s = (int)ask(STATUS, 0); std::map<std::string, std::string> k; { std::lock_guard<std::mutex> l(km); k = keys; } if (k.empty()) { last = s; return; } bool clip = last > 0 && s > 0 && ((s ^ last) & 0xFF00);
-  if (s != last || force) for (auto& x : k) { int st; if (is(x.second, "pause")) st = (s & 2) ? 1 : 0; else if (is(x.second, "replay")) st = (s & 1) && !(s & 4) ? 0 : 1; else if (is(x.second, "save")) st = (s & 1) ? 0 : 1; else continue; ev("setState", x.first, std::string("{\"state\":") + char('0' + st) + "}"); if (clip && is(x.second, "save")) ev("showOk", x.first); } last = s;
+  if (s != last || force) for (auto& x : k) { int st; if (is(x.second, "pause")) st = (s & 2) ? 1 : 0; else if (is(x.second, "replay")) st = (s & 1) && !(s & 4) ? 0 : 1; else if (is(x.second, "record")) st = (s & 8) ? 1 : 0; else if (is(x.second, "save") || is(x.second, "shot")) st = (s & 1) ? 0 : 1; else continue; ev("setState", x.first, std::string("{\"state\":") + char('0' + st) + "}"); if (clip && is(x.second, "save")) ev("showOk", x.first); } last = s;
 }
 static DWORD WINAPI ticker(void*) { for (;;) { Sleep(1000); update(false); } }
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
@@ -31,6 +31,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
   send("{\"event\":\"" + reg + "\",\"uuid\":\"" + uuid + "\"}"); CreateThread(nullptr, 0, ticker, nullptr, 0, nullptr); std::string msg; char buf[8192];
   for (;;) { DWORD got = 0; WINHTTP_WEB_SOCKET_BUFFER_TYPE t; if (WinHttpWebSocketReceive(ws, buf, sizeof buf, &got, &t) != NO_ERROR || t == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break; msg.append(buf, got); if (t == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE || t == WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE) continue;
     std::string m; m.swap(msg); std::string e = get(m, "event"), x = get(m, "context"), ac = get(m, "action"); if (e == "willAppear") { { std::lock_guard<std::mutex> l(km); keys[x] = ac; } update(true); } else if (e == "willDisappear") { std::lock_guard<std::mutex> l(km); keys.erase(x); }
-    else if (e == "keyDown") { int cmd = is(ac, "save") ? 1 : is(ac, "replay") ? 2 : is(ac, "pause") ? 3 : 4; LRESULT q = ask(CMD, cmd); if (cmd == 4 && !q) launch(); else if (q != 1) ev("showAlert", x); } else if (e == "keyUp") update(true); }
+    else if (e == "keyDown") { int cmd = is(ac, "save") ? 1 : is(ac, "replay") ? 2 : is(ac, "pause") ? 3 : is(ac, "record") ? 5 : is(ac, "shot") ? 6 : 4; LRESULT q = ask(CMD, cmd); if (cmd == 4 && !q) launch(); else if (q != 1) ev("showAlert", x); } else if (e == "keyUp") update(true); }
   return 0;
 }

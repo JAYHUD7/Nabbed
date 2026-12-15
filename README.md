@@ -8,7 +8,7 @@ A simple, light game clipper for Windows. It turns your clips into TikToks and S
 
 [Download](../../releases/latest) · [Suggest something](../../issues/new?template=idea.yml) · [Report a problem](../../issues/new?template=problem.yml)
 
-![The Clips page, with finished edits waiting at the top](docs/clips.png)
+![Home, with clips sorted by day and by game](docs/clips.png)
 
 </div>
 
@@ -17,10 +17,13 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 ## What it does
 
 - **Saves the last 15, 30 or 60 seconds** when you press a key (Alt + C).
+- **Records whole matches** with Alt + V, and takes full resolution screenshots with Alt + B.
 - **Saves big plays by itself.** There are triggers made for 20 competitive games, and you can add your own words for any other game.
 - **Finds the good parts.** It listens to the sound, watches the motion and reads the words on screen to find the action, then cuts out the waiting around. After you play, your best moments are already cut and waiting, plus a highlights reel.
 - **You pick how far it goes.** Tight is only clean cuts, Smooth slows the best moment a little, and Hype adds punch-ins and kill labels. You can change anything it does.
-- **Has a real editor.** Zoom out in vertical, split the screen, add text and music, cut on the beat, and zoom into the timeline for exact trims.
+- **Has a real editor.** Zoom out in vertical, split the screen, add text and music, cut on the beat, change the colors, and fade or flash between parts.
+- **Trims in seconds.** Cut a piece out of any clip without losing quality, or turn it into a GIF. It can also save a video under 10 MB for Discord.
+- **Keeps clips tidy.** Search, favorites, renaming, and picking many at once to join or delete. Set a storage limit if you want, and the oldest clips go to the Recycle Bin. Favorites always stay.
 - **Works with TikTok.** Finished videos are always H.264, even if you record in AV1.
 - **Looks how you want.** Eight themes, including a light one.
 - **Sends videos to your phone** with a QR code, over your own Wi-Fi.
@@ -76,7 +79,7 @@ This is early, and so far it has only really been used on one PC. These are the 
 
 - How much it affects your FPS, especially when your graphics card is maxed out
 - AMD and Intel graphics cards, and laptops with two graphics chips
-- HDR screens, where colors may look washed out
+- HDR screens, where colors may look washed out and screenshots may not work
 - Triggers for the games that read words on screen
 - How well auto edit does on real matches. So far it has only been tested on made-up ones
 
@@ -100,15 +103,17 @@ The app ends up at `out/Nabbed.exe`. Every release here is built from this code 
 
 | File | What it does |
 |---|---|
-| `engine.cpp` | Recording, triggers, saving clips |
-| `mux.h` | Writes MP4 files |
+| `engine.cpp`, `record.h` | Capture, triggers, saving clips, recordings and screenshots |
+| `mux.h`, `trim.h` | Writing MP4 files, trimming and GIFs |
+| `store.cpp`, `keep.h` | Favorites and the storage limit |
 | `games.h`, `feeds.cpp`, `words.h` | Triggers for each game |
 | `cut.h` | What an edit is, automatic edits, beat detection |
 | `scan.h`, `auto.h` | Finding the best parts of a clip and turning them into an edit |
 | `compose.h`, `reel.h` | Drawing, previewing and saving edits |
-| `library.cpp`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
+| `library.cpp`, `shelf.h`, `pages.h`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
 | `phone.cpp`, `setup.cpp` | Phone transfer, installing, updates |
 | `deck/` | The Stream Deck plugin |
+| `dev/` | Building and testing on Windows with Visual Studio |
 
 </details>
 

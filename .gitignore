@@ -2,3 +2,4 @@ obj/
 out/
 *.o
 *.exe
+__pycache__/

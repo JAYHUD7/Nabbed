@@ -2,8 +2,8 @@
   "Name": "Nabbed",
   "Author": "Nabbed",
   "UUID": "com.nabbed.clips",
-  "Version": "0.1.0.0",
-  "Description": "Save clips and replay the last 15 seconds without touching your keyboard.",
+  "Version": "0.2.0.0",
+  "Description": "Save clips, record matches and take screenshots without touching your keyboard.",
   "SDKVersion": 2,
   "Software": {
     "MinimumVersion": "6.4"
@@ -36,6 +36,52 @@
         },
         {
           "Image": "img/save-off",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.nabbed.clips.record",
+      "Name": "Record match",
+      "Tooltip": "Start or stop recording everything",
+      "Icon": "img/record-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/record",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "img/record-on",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.nabbed.clips.shot",
+      "Name": "Screenshot",
+      "Tooltip": "Full resolution, saved with your clips",
+      "Icon": "img/shot-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "img/shot",
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "img/shot-off",
           "TitleAlignment": "bottom",
           "FontSize": 12
         }
