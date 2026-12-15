@@ -1,0 +1,30 @@
+# Builds the optional caption program from whisper.cpp, pinned to one exact commit. Only runs when something in caps/ changes.
+name: Captions
+on:
+  pull_request:
+    paths: [caps/**, .github/workflows/captions.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec
+          path: whisper
+      - name: Build
+        shell: bash
+        run: |
+          cmake -S caps -B build -A x64 -DWHISPER_DIR="$(cygpath -m "$PWD")/whisper" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+          cmake --build build --config Release --target nabbed-captions
+          mkdir out && cp build/Release/nabbed-captions.exe out/ && cp whisper/LICENSE out/whisper-LICENSE.txt
+          objdump -p out/nabbed-captions.exe | grep "DLL Name"
+          ls -l out; sha256sum out/nabbed-captions.exe
+      - uses: actions/upload-artifact@v5
+        with:
+          name: captions
+          path: out/*

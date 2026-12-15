@@ -26,6 +26,7 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 - **Keeps clips tidy.** Search, favorites, renaming, and picking many at once to join or delete. Set a storage limit if you want, and the oldest clips go to the Recycle Bin. Favorites always stay.
 - **Works with TikTok.** Finished videos are always H.264, even if you record in AV1.
 - **Looks how you want.** Eight themes, including a light one.
+- **Writes captions by itself** and lights up each word as it's spoken. It runs on your PC, as an optional 65 MB add-on.
 - **Posts to your Discord** in one click, shrunk to fit if it needs to be.
 - **Sends videos to your phone** with a QR code, over your own Wi-Fi.
 - **Stays out of the way.** No pop-ups while you play, no account, no ads, no watermark.
@@ -72,6 +73,8 @@ No anti-cheat company has reviewed or approved it, so I can't promise anything o
 
 Your clips stay on your PC. There's no account and no tracking. By itself, Nabbed goes online for one thing: once a day it asks GitHub if there's a new version. You can turn that off in Settings, or check yourself with **Check now**.
 
+The first time you make captions, Nabbed downloads the caption add-on from this page. Your sound stays on your PC.
+
 If you set up Discord, clips go there only when you click **Post to Discord**. They go straight to the channel you picked. The link is stored encrypted on your PC.
 
 Sending to your phone works over your own network. The link is random, works only while the QR code is on screen, and only gives access to that one video.
@@ -115,6 +118,7 @@ The app ends up at `out/Nabbed.exe`. Every release here is built from this code 
 | `sfx.h` | The sound effects, made from scratch |
 | `compose.h`, `reel.h` | Drawing, previewing and saving edits |
 | `library.cpp`, `shelf.h`, `pages.h`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
+| `talk.h`, `talk.cpp`, `caps/` | Captions, and the small program that listens, built from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | `phone.cpp`, `share.cpp`, `setup.cpp` | Phone transfer, Discord, installing, updates |
 | `deck/` | The Stream Deck plugin |
 | `dev/` | Building and testing on Windows with Visual Studio |
