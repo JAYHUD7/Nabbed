@@ -10,13 +10,15 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y g++ mingw-w64 zip
       - name: Test
-        run: g++ -std=c++17 -O2 -fsanitize=address,undefined tests/logic.cpp -o logic && ./logic
+        run: |
+          g++ -std=c++17 -O2 -fsanitize=address,undefined tests/logic.cpp -o logic && ./logic
+          g++ -std=c++17 -O2 -fsanitize=address,undefined tests/scan.cpp -o scan && ./scan
       - name: Build
         run: NABBED_REPO="$GITHUB_REPOSITORY" bash b.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Nabbed
           path: out/Nabbed.exe
@@ -29,8 +31,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
           name: Nabbed
           path: out

@@ -18,13 +18,18 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 
 - **Saves the last 15, 30 or 60 seconds** when you press a key (Alt + C).
 - **Saves big plays by itself.** There are triggers made for 20 competitive games, and you can add your own words for any other game.
-- **Gets edits ready for you.** After you play, your best moments are waiting as vertical videos, plus a highlights reel.
-- **Has a real editor.** Zoom out in vertical, split the screen, punch in, slow down, add text and music, and cut on the beat.
+- **Finds the good parts.** It listens to the sound, watches the motion and reads the words on screen to find the action, then cuts out the waiting around. After you play, your best moments are already cut and waiting, plus a highlights reel.
+- **You pick how far it goes.** Tight is only clean cuts, Smooth slows the best moment a little, and Hype adds punch-ins and kill labels. You can change anything it does.
+- **Has a real editor.** Zoom out in vertical, split the screen, add text and music, cut on the beat, and zoom into the timeline for exact trims.
+- **Works with TikTok.** Finished videos are always H.264, even if you record in AV1.
+- **Looks how you want.** Eight themes, including a light one.
 - **Sends videos to your phone** with a QR code, over your own Wi-Fi.
 - **Stays out of the way.** No pop-ups while you play, no account, no ads, no watermark.
 - **Works with Stream Deck.** The plugin is built in, under Settings.
 
 ![The editor with a vertical video](docs/editor.png)
+
+![Choosing a theme](docs/themes.png)
 
 ## Install
 
@@ -73,6 +78,7 @@ This is early, and so far it has only really been used on one PC. These are the 
 - AMD and Intel graphics cards, and laptops with two graphics chips
 - HDR screens, where colors may look washed out
 - Triggers for the games that read words on screen
+- How well auto edit does on real matches. So far it has only been tested on made-up ones
 
 When something goes wrong, **Settings > Copy log** gives you a short log to paste into your report.
 
@@ -84,6 +90,7 @@ Nabbed is written in C++ and builds on Linux with mingw-w64:
 sudo apt install g++ mingw-w64 zip
 bash b.sh
 g++ -std=c++17 tests/logic.cpp -o logic && ./logic
+g++ -std=c++17 tests/scan.cpp -o scan && ./scan
 ```
 
 The app ends up at `out/Nabbed.exe`. Every release here is built from this code by [GitHub Actions](.github/workflows/build.yml).
@@ -97,8 +104,9 @@ The app ends up at `out/Nabbed.exe`. Every release here is built from this code 
 | `mux.h` | Writes MP4 files |
 | `games.h`, `feeds.cpp`, `words.h` | Triggers for each game |
 | `cut.h` | What an edit is, automatic edits, beat detection |
+| `scan.h`, `auto.h` | Finding the best parts of a clip and turning them into an edit |
 | `compose.h`, `reel.h` | Drawing, previewing and saving edits |
-| `library.cpp`, `editor.h`, `ready.h` | Everything you see |
+| `library.cpp`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
 | `phone.cpp`, `setup.cpp` | Phone transfer, installing, updates |
 | `deck/` | The Stream Deck plugin |
 
@@ -114,4 +122,4 @@ Nabbed was built with a lot of help from Claude, Anthropic's AI.
 
 [GPL-3.0](LICENSE). You can use it, change it and share it. If you share your own version, its code has to be open too.
 
-The screenshots show made-up demo games. Nabbed isn't affiliated with any of the games or companies mentioned here.
+Icons are from [Lucide](THIRD_PARTY.md). The screenshots show made-up demo games. Nabbed isn't affiliated with any of the games or companies mentioned here.

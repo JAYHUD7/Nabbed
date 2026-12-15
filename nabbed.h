@@ -25,6 +25,8 @@
 #include <thread>
 #include "mux.h"
 #include "cut.h"
+#include "scan.h"
+#include "words.h"
 
 template <class T> struct Com {
   T* p = nullptr; Com() {} Com(const Com& o) : p(o.p) { if (p) p->AddRef(); } Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; } ~Com() { reset(); }
@@ -37,7 +39,7 @@ template <class T> struct Com {
 
 struct Settings {
   int seconds = 15, quality = 1, corner = 1, res = 1080, fps = 60;   // quality 0 small, 1 balanced, 2 best; corner TL TR BL BR
-  bool updates = true, ready = true, welcomed = false, portable = false; bool mic = false, dot = true, av1 = false, autostart = false;
+  int theme = 0, volume = 100, style = 1; bool updates = true, ready = true, welcomed = false, portable = false; bool mic = false, dot = true, av1 = false, autostart = false;
   UINT saveMod = MOD_ALT, saveKey = 'C', playMod = MOD_ALT, playKey = 'X';
   bool autoMe = false, autoFriends = false, autoGame = false; int picky = 0, packs = 0, tail = 5;   // what may be clipped without a key press: nothing, unless chosen
   std::wstring words, me;                              // your own on-screen triggers ("a|b + c"), and your name in games
@@ -83,6 +85,7 @@ struct Bank { std::mutex m; std::map<std::wstring, cut::Pcm> v; void load(const 
 struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const std::wstring& file); void strip(const std::wstring& file, int want, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&, int, int)> got);
 struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; };   // at: time in the clip. T: time in the edit
 struct Reel { Reel(const cut::Project&, std::shared_ptr<Bank>, int boxW, int boxH); ~Reel(); void set(const cut::Project&); void seek(double); void play(bool); bool playing(); double pos(); bool shot(std::shared_ptr<Frame>& now, std::shared_ptr<Frame>& next); std::atomic<bool> failed{false}; struct I; I* i; };
+bool study(const std::wstring& file, const std::vector<Rule>& rules, scan::Signs& out, std::atomic<int>* percent, std::atomic<bool>* stop, Bank* bank = nullptr);   // watches and listens to a whole clip
 bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop);
 void play(const engine::Snap&, HWND w, std::atomic<bool>& quit, std::function<void(const uint8_t*, int, int)> frame, int fw, int fh);
 }
