@@ -1,3 +1,5 @@
+#include "../keep.h"
+#include "../mux.h"
 #include "../cut.h"
 #include "../qr.h"
 #include <cstdio>
@@ -29,6 +31,13 @@ int main(int c,char**){ Project p; p.files={L"C:\\a\\x.mp4"}; Part q; q.to=10; p
  // beats: a drum at a known tempo, with a melody on top
  for(double bpm:{82.,100.,128.,150.,172.}){ double per=60/bpm, first=.21; std::vector<int16_t> s(48000*2*20); for(size_t i=0;i<s.size()/2;i++){double t=i/48000., ph=std::fmod(t-first+per*4,per), b=std::exp(-ph*22)*std::sin(2*M_PI*60*ph)*14000+3000*std::sin(2*M_PI*(330+110*(int(t*1.5)%3))*t)+(rand()%800-400); s[i*2]=s[i*2+1]=int16_t(b);} Beat b=beats(s,0,20); double k=b.every/per, rr=std::min({std::fabs(k-1),std::fabs(k-2),std::fabs(k-.5)}); double off=std::fmod(b.first-first+per*8,per); off=std::min(off,per-off); printf("bpm %.0f -> %.1f, phase error %.0f ms\n",bpm,b.every?60/b.every:0,off*1000); OK(rr<.01); OK(off<.035); }
  { std::vector<int16_t> z(48000*2*10); OK(beats(z,0,10).every==0); Project p; p.files={L"a",L"b"}; Part a; a.to=3.1; Part b; b.src=1; b.to=2.9; Part c=b; c.from=2.9; c.to=6; p.parts={a,b,c}; Beat t{.5,.1}; OK(onBeat(p,t,{10,6})); for(int i=1;i<3;i++){double x=(p.start(i)-.1)/.5; OK(std::fabs(x-std::round(x))<1e-6);} OK(p.joined(2)); Project q; q.files={L"a"}; Part d; d.to=3.1; q.parts={d,d}; OK(onBeat(q,t,{3.1})); OK(q.parts[0].to<=3.1+1e-9); }
+ // clips folder: what a name means, and what goes when it is full
+ { using namespace store; OK(kind(L"C:\\v\\G\\G 2026-01-02 03.04.05.mp4")==Plain); OK(kind(L"C:\\G - Ace auto.mp4")==Auto); OK(kind(L"C:\\G recording.mp4")==Long); OK(kind(L"C:\\G short 12.mp4")==Made); OK(kind(L"C:\\G trim.mp4")==Made); OK(kind(L"C:\\a.b\\x.png")==Shot); OK(kind(L"C:\\a short\\clip.mp4")==Plain); OK(kind(L"short.mp4")==Plain);
+  const int64_t h=36000000000ll; std::vector<Item> v={{10,5*h,false},{10,1*h,false},{10,2*h,true},{10,3*h,false},{10,(int64_t)(99.5*h),false}}; OK(over(v,50,100*h).empty()); OK(over(v,0,100*h).empty()); auto r=over(v,35,100*h); OK((r==std::vector<size_t>{1,3})); r=over(v,1,100*h); OK((r==std::vector<size_t>{1,3,0})); }   // the favorite and the new one always stay
+ // long recordings: the file a stream writes, read back box by box
+ for(int big=0;big<2;big++) { FILE* f=tmpfile(); mux::Stream s; auto pk=[&](int64_t t,bool k){ auto b=std::make_shared<Bytes>(Bytes{0,0,0,1,0x67,0x64,0,0x28,1,2,3,0,0,0,1,0x68,1,2,0,0,0,1,uint8_t(k?0x65:0x41),9,8,7,6}); return Pkt{b,t,k}; }; OK(s.open(f,pk(0,true),{},640,360,mux::H264,{Bytes{0x11,0x90}})); if(big) s.at+=5000000000ull; const uint64_t first=s.at;
+  s.video({pk(0,true),pk(166667,false)}); s.audio(0,{Bytes(50,1),Bytes(60,2)}); s.video({pk(333333,false),pk(700000,true)}); OK(s.tr[0].size==(std::vector<uint32_t>{9,9,9,9})); OK(s.tr[0].dt==(std::vector<uint32_t>{1500,1500,3300})); OK(s.tr[0].keys==(std::vector<uint32_t>{1,4})); OK(s.tr[0].chunks.size()==2&&s.tr[0].chunks[0].first==first&&s.tr[0].chunks[1].first==first+18+110); OK(s.tr[1].dur()==2048); OK(s.at==first+36+110);
+  mux::W w; s.tr[0].dt.push_back(1500); mux::moov(w,s.h,s.tr,0); std::string m(w.b.begin(),w.b.end()); OK((m.find("co64")!=std::string::npos)==(big==1)); OK((m.find("stco")!=std::string::npos)==(big==0)); OK(s.close()); }
  // your voice on its own
  { Project a=t; a.parts[0].speed=1; std::vector<int16_t> x(2000),y(2000); a.game=0; a.mic=1; mix(a,{tone},nullptr,9000,1000,x.data(),{tone}); a.game=1; a.mic=0; mix(a,{tone},nullptr,9000,1000,y.data(),{tone}); OK(x==y); a.mic=0; a.game=0; mix(a,{tone},nullptr,9000,1000,x.data(),{tone}); OK(std::all_of(x.begin(),x.end(),[](int v){return v==0;})); }
  if(c>1) for(auto s:{"http://192.168.1.23:51234/k7f3a9","http://10.0.0.5:8080/a","http://192.168.100.200:65535/0123456789abcdef0123456789","hello"}) { auto m=qr::make(s); printf("QR %s\n",s); for(auto&r:m){for(char q:r)putchar(q?'#':'.');putchar('\n');} printf("END\n"); }
