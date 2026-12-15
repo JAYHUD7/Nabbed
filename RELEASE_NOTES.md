@@ -1,37 +1,29 @@
-A quick fix for 0.9.0.
+A much bigger editor, and auto edit that knows which kills are yours.
 
-## Fixed
+## Auto edit follows your kills
 
-- Videos and screenshots no longer get smeared, stretched edges when the window is a different shape than the picture. This only affected how Nabbed showed them. Your saved clips were always fine
+In **Counter-Strike 2** and **Call of Duty**, Nabbed now reads the kill feed to find your name. Auto edit builds around your kills, not just the loudest fight, and stops when you die instead of showing the respawn screen.
 
-Everything below came with 0.9.0.
+It uses the name you last played with on Steam. If your name is different in a game, change it in **Settings**, under **Words on screen**.
 
-## New
+## New in the editor
 
-- **Record whole matches** with Alt + V. Press it again to stop
-- **Screenshots** with Alt + B, in full resolution
-- **A new Home**, with your clips sorted by day and by game, plus search, favorites, renaming, right-click menus and picking many at once
-- **Trim** any clip without losing quality, or turn it into a **GIF**
-- **Color filters, brightness, fades and transitions** in the editor
-- **Save under 10 MB** for Discord, or as a GIF, right from the editor
-- **A storage limit**, if you want one. The oldest clips go to the Recycle Bin, and favorites always stay
-- Pick your microphone and how loud it is
-- Choose where clips are kept, and move the old ones along
-- Record the desktop too, if you turn it on
-- Change every key, and pick which corner the dot shows in, with a soft sound if you like
-- Record and screenshot buttons for Stream Deck. Add the plugin again from Settings to get them
+- **Stickers.** Add emoji, or your own pictures and logos. See-through PNGs work. Make them bounce, wiggle or tilt
+- **Sound effects.** 12 are built in, including boom, whoosh, riser and air horn. You can add your own too
+- **Effects.** Shake, thump and glitch, plus a **Big hit** button that adds a shake, a flash and a boom in one click
+- **New ways between parts.** Zoom, slide and spin join fade and flash
+- **More for text.** Four fonts, and it can pop, type itself out, rise or stay still
+- **A better timeline.** Text, stickers and sounds each get their own space. Drag them around and they snap to your cuts
+- **Resize on the video** by dragging the corner of any text or sticker
+- **Volume for each part**, so you can mute one piece
+- **Ctrl + D** copies the selected text, sticker or sound
+- **Drop** a picture or sound onto the editor to add it
 
-## Install
+Hype edits now add a shake and a boom on the best moment.
 
-Already have Nabbed? It can update itself from Settings.
+## Good to know
 
-New here? Download **Nabbed.exe**, open it and click **Install Nabbed**. Windows will probably warn you, because the app isn't signed yet. Click **More info**, then **Run anyway**.
+- The kill feed reader has been tested on a handful of real clips so far, in English. If it misses your kills, [tell me](../../issues/new?template=problem.yml)
+- Animated GIF stickers only show their first picture
 
-## Known problems
-
-- On HDR screens, colors may look washed out and screenshots may not work
-- Triggers that read words on screen only work in English, and some will miss
-- Auto edit hasn't been tuned on many real matches yet, so it'll sometimes pick the wrong part
-- So far it has only really been used on one PC, so expect rough edges, especially with AMD and Intel graphics
-
-Something broken, or got an idea? Open an issue. **Settings > Copy log** helps a lot with problems.
+**Windows will probably warn you** the first time, because the app isn't signed yet. Click **More info**, then **Run anyway**.

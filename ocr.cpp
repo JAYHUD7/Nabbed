@@ -17,13 +17,19 @@ bool ready() {                                            // call from the readi
   if (tried) return engine_; tried = true; if (!api().ok) return false; api().init(1); Com<IUnknown> st; if (!factory(L"Windows.Media.Ocr.OcrEngine", kOcrStatics, st) || !factory(L"Windows.Graphics.Imaging.SoftwareBitmap", kBmpStatics, bitmaps) || !factory(L"Windows.Storage.Streams.Buffer", kBufFactory, buffers)) { logf("text reader not available"); return false; }
   HRESULT r = slot<Get>(st.p, 10)(st.p, (V*)&engine_); logf("text reader %s", engine_ ? "ready" : "has no language installed"); return SUCCEEDED(r) && engine_;
 }
-std::wstring read(const std::vector<uint8_t>& g, int w, int h) {
-  std::wstring out; if (!ready() || w < 40 || h < 40) return out; Com<IUnknown> buf, ba, bmp, op, info, res; const UINT32 n = UINT32(w) * h;
+static bool look(const std::vector<uint8_t>& g, int w, int h, Com<IUnknown>& res) {
+  const bool out = false; if (!ready() || w < 40 || h < 40) return out; Com<IUnknown> buf, ba, bmp, op, info; const UINT32 n = UINT32(w) * h;
   if (FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, UINT32, V*)>(buffers.p, 6)(buffers.p, n, (V*)&buf)) || !buf || FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, UINT32)>(buf.p, 8)(buf.p, n)) || FAILED(buf->QueryInterface(kBytes, (V*)&ba))) return out;
   BYTE* p = nullptr; if (FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, BYTE**)>(ba.p, 3)(ba.p, &p)) || !p) return out; memcpy(p, g.data(), n);
   if (FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, V, int, int, int, V*)>(bitmaps.p, 9)(bitmaps.p, buf.p, 62, w, h, (V*)&bmp)) || !bmp) return out;
   if (FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, V, V*)>(engine_.p, 6)(engine_.p, bmp.p, (V*)&op)) || !op || FAILED(op->QueryInterface(kInfo, (V*)&info))) return out;
   int st = 0; for (int i = 0; i < 400 && SUCCEEDED(slot<HRESULT(STDMETHODCALLTYPE*)(V, int*)>(info.p, 7)(info.p, &st)) && st == 0; i++) Sleep(5); if (st != 1) return out;
-  if (FAILED(slot<Get>(op.p, 8)(op.p, (V*)&res)) || !res) return out; HSTRING t = nullptr; if (SUCCEEDED(slot<HRESULT(STDMETHODCALLTYPE*)(V, HSTRING*)>(res.p, 8)(res.p, &t)) && t) { UINT32 l; const wchar_t* s = api().raw(t, &l); out.assign(s, l); api().del(t); } return out;
+  return SUCCEEDED(slot<Get>(op.p, 8)(op.p, (V*)&res)) && res;
+}
+static std::wstring take(HSTRING t) { std::wstring o; if (t) { UINT32 l; const wchar_t* s = api().raw(t, &l); o.assign(s, l); api().del(t); } return o; }
+std::wstring read(const std::vector<uint8_t>& g, int w, int h) { Com<IUnknown> res; HSTRING t = nullptr; if (!look(g, w, h, res) || FAILED(slot<HRESULT(STDMETHODCALLTYPE*)(V, HSTRING*)>(res.p, 8)(res.p, &t))) return L""; return take(t); }
+std::vector<feed::Word> words(const std::vector<uint8_t>& g, int w, int h) {   // each word and where it is
+  struct Box { float x, y, w, h; }; using At = HRESULT(STDMETHODCALLTYPE*)(V, UINT32, V*); using Num = HRESULT(STDMETHODCALLTYPE*)(V, UINT32*); std::vector<feed::Word> o; Com<IUnknown> res, lines; if (!look(g, w, h, res) || FAILED(slot<Get>(res.p, 6)(res.p, (V*)&lines)) || !lines) return o; UINT32 n = 0; slot<Num>(lines.p, 7)(lines.p, &n);
+  for (UINT32 i = 0; i < n; i++) { Com<IUnknown> line, ws; if (FAILED(slot<At>(lines.p, 6)(lines.p, i, (V*)&line)) || !line || FAILED(slot<Get>(line.p, 6)(line.p, (V*)&ws)) || !ws) continue; UINT32 m = 0; slot<Num>(ws.p, 7)(ws.p, &m); for (UINT32 k = 0; k < m; k++) { Com<IUnknown> q; Box b = {}; HSTRING t = nullptr; if (FAILED(slot<At>(ws.p, 6)(ws.p, k, (V*)&q)) || !q) continue; slot<HRESULT(STDMETHODCALLTYPE*)(V, Box*)>(q.p, 6)(q.p, &b); slot<HRESULT(STDMETHODCALLTYPE*)(V, HSTRING*)>(q.p, 7)(q.p, &t); o.push_back({take(t), b.x, b.y, b.w, b.h}); } } return o;
 }
 }
