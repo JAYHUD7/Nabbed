@@ -63,6 +63,7 @@ void logf(const char* f, ...);
 int64_t now100();
 
 namespace engine {
+bool inGame();                                             // a game is on, not just the desktop
 struct Snap { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; int codec = 0; std::vector<int16_t> pcm, own, voice; std::wstring game; };
 void start(); void stop();
 extern std::atomic<bool> paused, active, software, guarded, adminGame;   // guarded: the game has anti-cheat, so nothing is drawn on screen
@@ -88,11 +89,11 @@ namespace library { int script(const wchar_t* file); }
 namespace media { void sample(const std::wstring& file, int kind, double secs, int W, int H, int fps); bool rawStream(const std::wstring& in, const std::wstring& out); void first(const std::wstring& file); }
 #endif
 namespace media {
-bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool shotThumb(const std::wstring& png, const std::wstring& jpg, int W, int H); bool trim(const std::wstring& in, const std::wstring& out, double from, double to, std::atomic<int>* percent, std::atomic<bool>* stop); bool gif(const std::wstring& in, const std::wstring& out, double from, double to, int W, std::atomic<int>* percent); bool canPlay(int codec); bool canRecordAv1();
+bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool shotThumb(const std::wstring& png, const std::wstring& jpg, int W, int H); bool trim(const std::wstring& in, const std::wstring& out, double from, double to, std::atomic<int>* percent, std::atomic<bool>* stop); bool gif(const std::wstring& in, const std::wstring& out, double from, double to, int W, std::atomic<int>* percent, std::atomic<bool>* stop = nullptr); bool canPlay(int codec); bool canRecordAv1();
 struct Player { Player(const std::wstring& file, int boxW, int boxH, bool sound); ~Player(); bool latest(std::vector<uint8_t>& px, int& w, int& h, uint64_t& seq); double pos(); void pause(bool); bool paused(); void seek(double); void range(double from, double to); void pace(double speed, double volume); std::atomic<double> dur{0}; std::atomic<bool> failed{false}; struct I; I* i; };
 bool shrink(const std::wstring& in, const std::wstring& out, double secs, int64_t maxBytes);
 struct Edit { double from = 0, to = 0, speed = 1, volume = 1; bool tall = false; int64_t maxBytes = 0; };   // maxBytes: shrink to fit, 0 = keep the quality
-bool render(const std::wstring& in, const std::wstring& out, const Edit&, std::atomic<int>* percent = nullptr);
+bool render(const std::wstring& in, const std::wstring& out, const Edit&, std::atomic<int>* percent = nullptr, std::atomic<bool>* stop = nullptr);
 // the editor
 struct Bank { std::mutex m; std::map<std::wstring, cut::Pcm> v; void load(const std::wstring&, double most, std::atomic<bool>* stop); cut::Pcm peek(const std::wstring&); };   // decoded sound, shared by everything that needs it
 struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const std::wstring& file); void strip(const std::wstring& file, int want, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&, int, int)> got);

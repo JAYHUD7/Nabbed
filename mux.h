@@ -58,8 +58,11 @@ struct W {
 };
 inline void matrix(W& w) { const uint32_t m[9] = {0x10000,0,0,0,0x10000,0,0,0,0x40000000}; for (auto x : m) w.u32(x); }
 
+inline void turned(W& w, int by, int x, int y) {            // phone videos are stored sideways, with a note saying how far to turn them
+  const uint32_t one = 0x10000, neg = 0xFFFF0000, X = uint32_t(x) << 16, Y = uint32_t(y) << 16; if (by != 90 && by != 180 && by != 270) { matrix(w); return; } const uint32_t m[3][9] = {{0, one, 0, neg, 0, 0, Y, 0, 0x40000000}, {neg, 0, 0, 0, neg, 0, X, Y, 0x40000000}, {0, neg, 0, one, 0, 0, 0, X, 0x40000000}}; for (auto v : m[by / 90 - 1]) w.u32(v); }
+
 // What players need to know up front, the same for a short clip and a two-hour recording.
-struct Head { int w = 0, h = 0, codec = 0; Bytes seq; std::vector<Bytes> ps; };   // seq: AV1's header. ps: parameter sets, unique
+struct Head { int w = 0, h = 0, codec = 0, turn = 0; Bytes seq; std::vector<Bytes> ps; };   // seq: AV1's header. ps: parameter sets, unique
 struct Track { bool video = false; std::vector<uint32_t> size, dt, keys; std::vector<std::pair<uint64_t, uint32_t>> chunks; Bytes asc; int rate = 48000; uint64_t dur() const { if (!video) return size.size() * 1024ull; uint64_t n = 0; for (auto d : dt) n += d; return n; } };   // chunks: where each run of samples starts, and how many are in it
 inline bool head(Head& o, const Pkt& first, const Bytes& hdr, int w, int h, int codec) {
   o.w = w; o.h = h; o.codec = codec; const bool hevc = codec == HEVC; if (codec == AV1) { o.seq = seqObu(first.d->data(), first.d->size()); if (o.seq.empty()) o.seq = seqObu(hdr.data(), hdr.size()); return !o.seq.empty(); }
@@ -76,7 +79,7 @@ inline void moov(W& w, const Head& H, const std::vector<Track>& tr, uint64_t shi
     w.box("mvhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(1000); w.u32(uint32_t(ms)); w.u32(0x10000); w.u16(0x100); w.z(10); matrix(w); w.z(24); w.u32(uint32_t(tr.size() + 1)); });
     for (size_t id = 1; id <= tr.size(); id++) { const Track& a = tr[id - 1]; const bool video = a.video; const uint64_t dur = a.dur();
       w.box("trak", [&]{
-        w.box("tkhd", [&]{ w.u32(id > 2 ? 0 : 3); w.u32(0); w.u32(0); w.u32(uint32_t(id)); w.u32(0); w.u32(uint32_t(dur * 1000 / (video ? 90000 : a.rate))); w.z(8); w.u32(0); w.u16(video ? 0 : 0x100); w.u16(0); matrix(w); w.u32(video ? H.w << 16 : 0); w.u32(video ? H.h << 16 : 0); });
+        w.box("tkhd", [&]{ w.u32(id > 2 ? 0 : 3); w.u32(0); w.u32(0); w.u32(uint32_t(id)); w.u32(0); w.u32(uint32_t(dur * 1000 / (video ? 90000 : a.rate))); w.z(8); w.u32(0); w.u16(video ? 0 : 0x100); w.u16(0); if (video) turned(w, H.turn, H.w, H.h); else matrix(w); w.u32(video ? H.w << 16 : 0); w.u32(video ? H.h << 16 : 0); });
         w.box("mdia", [&]{
           w.box("mdhd", [&]{ w.u32(0); w.u32(0); w.u32(0); w.u32(video ? 90000 : a.rate); w.u32(uint32_t(dur)); w.u16(0x55C4); w.u16(0); });
           w.box("hdlr", [&]{ w.u32(0); w.u32(0); w.s(video ? "vide" : "soun"); w.z(12); w.u8('H'); w.u8(0); });
