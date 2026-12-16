@@ -8,6 +8,7 @@
 #include "../talk.h"
 #include "../feeds.h"
 #include "../games.h"
+#include "../loud.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -88,4 +89,8 @@ int main(int c,char**){ Project p; p.files={L"C:\\a\\x.mp4"}; Part q; q.to=10; p
    Feeds l; l.hit=f.hit; got.clear(); l.league("{\"Events\":[]}","Me#EUW"); l.league("{\"Events\":[{\"EventID\":1,\"EventName\":\"FirstBlood\",\"Recipient\":\"Me\"},{\"EventID\":2,\"EventName\":\"Multikill\",\"KillerName\":\"Me\",\"KillStreak\":4},{\"EventID\":3,\"EventName\":\"DragonKill\",\"KillerName\":\"Me\",\"Stolen\":\"False\"},{\"EventID\":4,\"EventName\":\"TurretKilled\",\"KillerName\":\"Me\"},{\"EventID\":5,\"EventName\":\"ChampionKill\",\"KillerName\":\"Them\",\"VictimName\":\"Me\"}]}","Me#EUW");
    OK(has(8)&&has(1)&&has(6)&&has(7)&&has(9)&&!has(4)&&has(10)&&has(11)&&!has(0));
    Feeds r; r.hit=f.hit; got.clear(); r.rocket("{\"Event\":\"StatfeedEvent\",\"Data\":{\"EventName\":\"AerialGoal\",\"MainTarget\":{\"Name\":\"x\"}}}"); r.rocket("{\"Event\":\"StatfeedEvent\",\"Data\":{\"EventName\":\"MVP\",\"MainTarget\":{\"Name\":\"x\"}}}"); OK(has(6)&&has(11)); }
+ { Loudness L; const int64_t S=10000000; std::vector<int16_t> q(2400*2); auto play=[&](double from,double to,int amp){ for(double t=from;t<to;t+=.05){ for(size_t i=0;i<q.size();i++) q[i]=int16_t((i/2)%2?amp:-amp); L.hear(q.data(),2400,int64_t(t*S)); } };
+   play(0,40,120); OK(!L.busy(0,40*S)); play(40,52,4000); play(52,70,120); OK(L.busy(41*S,42*S)); OK(!L.busy(55*S,69*S));
+   int64_t t=51*S, from=t-10*S; OK(L.startOf(t,from,60*S)<=39*S&&L.startOf(t,from,60*S)>=35*S); OK(L.startOf(t,from,13*S)>=t-13*S); OK(L.startOf(69*S,62*S,60*S)==62*S);
+   OK(L.keepRolling(30*S,46*S,70*S,60*S)); OK(!L.keepRolling(30*S,46*S,47*S,60*S)); OK(!L.keepRolling(30*S,46*S,70*S,10*S)); OK(!L.keepRolling(30*S,60*S,80*S,60*S)); Loudness E; OK(!E.busy(0,100*S)); }
  printf("%d checks, %d bad\n",n,bad); return bad; }

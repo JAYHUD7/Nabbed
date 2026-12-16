@@ -1,3 +1,4 @@
+#include "loud.h"
 #include "nabbed.h"
 #include <initguid.h>
 #include <d3d11_4.h>
@@ -40,7 +41,7 @@ static bool allowed(const std::wstring& g) { { std::lock_guard<std::mutex> l(gm)
 static std::mutex mx; static std::deque<Pkt> ring; static Bytes hdr; static int vw, vh, vf; static std::atomic<bool> isAway{false}; static int isCodec; static std::wstring gameName;
 static std::thread vth, ath, mth, fth;
 std::wstring game() { std::lock_guard<std::mutex> l(mx); return gameName; }
-bool anyAuto(); static int keepSecs() { return std::max(cfg.seconds, 15) + 2 + (anyAuto() ? 22 : 0); } double memory() { return (bitrateOf(cfg) / 8. + 192000) * keepSecs(); } static std::atomic<int> feedGen{0}; static std::atomic<bool> desk{false}; static void keepPacket(const Pkt&);   // feedGen: changes whenever the stream of pictures is no longer the same one   // auto clips need room to look back
+bool anyAuto(); static int keepSecs() { return std::max(cfg.seconds, 15) + 2 + (anyAuto() ? 44 : 0); } double memory() { return (bitrateOf(cfg) / 8. + 192000) * keepSecs(); } static std::atomic<int> feedGen{0}; static std::atomic<bool> desk{false}; static void keepPacket(const Pkt&);   // feedGen: changes whenever the stream of pictures is no longer the same one   // auto clips need room to look back
 static void push(Pkt p) {
   std::lock_guard<std::mutex> l(mx); if (!ring.empty()) { int64_t d = p.t - ring.back().t; if (d <= 0) d = 1; p.a = ring.back().a + (d < 50000000 ? d : 1000000); } keepPacket(p); ring.push_back(std::move(p)); int64_t lim = ring.back().a - keepSecs() * 10000000ll;
   while (ring.size() > 1) { size_t k = 1; while (k < ring.size() && !ring[k].key) k++; if (k >= ring.size() || ring[k].a > lim) break; ring.erase(ring.begin(), ring.begin() + k); }
@@ -80,14 +81,15 @@ static DWORD voiceApp() {                                 // the voice chat app'
 // ---------- moments: each one claims its own stretch of time. Close ones share a clip, far ones never push each other out ----------
 static std::mutex wm;   // guards the word rules and the per-game settings in cfg
 using Marks = std::vector<std::pair<int64_t, std::wstring>>; static std::atomic<int64_t> session{0};   // which run of the game a clip came from
-struct Span { int64_t from, to; std::wstring name; int rank; Marks marks; }; static std::mutex sm; static std::deque<Span> spans;
+struct Span { int64_t from, to; std::wstring name; int rank; Marks marks; int64_t latest = 0; }; static std::mutex sm; static std::deque<Span> spans;
+static Loudness loud;   // how busy the game sounds. When the action was already going, a moment's clip starts where it began; while it goes on, the clip keeps rolling
 void moment(const std::wstring& name, double wait, double back) {
-  if (!active || isAway || desk) return; const int64_t t = now100(); int tail = cfg.tail; { const int g = profile; if (g >= 0) { std::lock_guard<std::mutex> l(wm); auto i = cfg.tails.find(kGames[g].id); if (i != cfg.tails.end()) tail = i->second; } } const double after = wait ? wait : tail, before = std::max({back, std::min(cfg.seconds, 60) - after, 5.}); int64_t from = t - int64_t(before * 1e7), to = t + int64_t(after * 1e7); const int rank = int(before * 10) + (wait ? 1000 : 0); const int64_t most = (std::clamp(cfg.seconds, 15, 60) + 18) * 10000000ll;
-  logf("moment: %ls", name.c_str()); std::lock_guard<std::mutex> l(sm); if (!spans.empty()) { Span& s = spans.back(); int64_t f = std::min(s.from, from), e = std::max(s.to, to); if (t <= s.to + 10000000 && e - f <= most) { s.from = f; s.to = e; s.marks.push_back({t, name}); if (rank >= s.rank) s.name = name, s.rank = rank; return; } if (from < s.from) from = s.from; } spans.push_back({from, to, name, rank, {{t, name}}});
+  if (!active || isAway || desk) return; const int64_t t = now100(); int tail = cfg.tail; { const int g = profile; if (g >= 0) { std::lock_guard<std::mutex> l(wm); auto i = cfg.tails.find(kGames[g].id); if (i != cfg.tails.end()) tail = i->second; } } const double after = wait ? wait : tail, before = std::max({back, std::min(cfg.seconds, 60) - after, 5.}); const int64_t room = int64_t(std::min(held(), double(std::clamp(cfg.seconds, 15, 60) + 40)) * 1e7); int64_t from = t - int64_t(before * 1e7), to = t + int64_t(after * 1e7); from = loud.startOf(t, from, room); const int rank = int(before * 10) + (wait ? 1000 : 0); const int64_t most = (std::clamp(cfg.seconds, 15, 60) + 40) * 10000000ll;
+  logf("moment: %ls", name.c_str()); std::lock_guard<std::mutex> l(sm); if (!spans.empty()) { Span& s = spans.back(); int64_t f = std::min(s.from, from), e = std::max(s.to, to); if (t <= s.to + 60000000 && e - f <= most) { s.from = f; s.to = e; s.latest = std::max(s.latest, e + 150000000); s.marks.push_back({t, name}); if (rank >= s.rank) s.name = name, s.rank = rank; return; } if (from < s.from) from = s.from; } spans.push_back({from, to, name, rank, {{t, name}}, to + 150000000});
 }
 static void reacted(const wchar_t* why) { static std::atomic<int64_t> last{0}; int64_t t = now100(); if (t - last < 200000000) return; last = t; moment(why); }
 static bool enqueue(std::shared_ptr<Snap> given, int64_t from, int64_t to, const std::wstring& why, bool automatic, const Marks& marks = {});
-static void dueMoments() { for (;;) { Span s; { std::lock_guard<std::mutex> l(sm); if (spans.empty() || now100() < spans.front().to + 3000000) return; s = spans.front(); spans.pop_front(); } enqueue(nullptr, s.from, s.to, s.name, true, s.marks); } }
+static void dueMoments() { for (;;) { Span s; { std::lock_guard<std::mutex> l(sm); if (spans.empty() || now100() < spans.front().to + 3000000) return; Span& f = spans.front(); const int64_t most = (std::clamp(cfg.seconds, 15, 60) + 40) * 10000000ll; if (loud.keepRolling(f.from, f.to, f.latest, most)) { f.to += 20000000; return; } s = f; spans.pop_front(); } enqueue(nullptr, s.from, s.to, s.name, true, s.marks); } }
 // ---------- words on screen: a small grey copy of the picture about once a second, read by Windows' offline text reader ----------
 static std::vector<Rule> rules; static std::atomic<bool> reading{false}; std::atomic<bool> noReader{false}; static std::vector<uint8_t> grey; static int gw_, gh_; static std::atomic<bool> greyNew{false}; static std::atomic<int> every{700}; static HANDLE greyEv; static std::thread wth;
 static std::atomic<bool> middle{false};                   // known games only need the middle of the screen, which is quicker to read
@@ -142,7 +144,7 @@ static void audioThread(Audio* a, bool mic) {
     while (!quit && listening() && SUCCEEDED(hr) && (!mic || micWanted())) {
       Sleep(40); UINT32 n = 0; got.clear();
       while (SUCCEEDED(hr = cc->GetNextPacketSize(&n)) && n) { BYTE* p; DWORD fl; if (FAILED(hr = cc->GetBuffer(&p, &n, &fl, nullptr, nullptr))) break; if (fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) lost++; size_t at = got.size(); got.resize(at + n * 2); if (!(fl & AUDCLNT_BUFFERFLAGS_SILENT)) memcpy(&got[at], p, n * 4); cc->ReleaseBuffer(n); }
-      if (!got.empty()) { int k = int(got.size() / 2); a->put(now100(), got.data(), k); if (mic && cfg.autoMe && re.feed(got.data(), k, cfg.picky)) reacted(L"You got loud"); if (!mic && cfg.autoGame && re.feed(got.data(), k, cfg.picky)) reacted(L"Loud moment"); }
+      if (!got.empty()) { int k = int(got.size() / 2); a->put(now100(), got.data(), k); if (mic && cfg.autoMe && re.feed(got.data(), k, cfg.picky)) reacted(L"You got loud"); if (!mic && cfg.autoGame && re.feed(got.data(), k, cfg.picky)) reacted(L"Loud moment"); if (!mic) loud.hear(got.data(), k, now100()); }
       if (a->cap < (keepSecs() + 20) * 48000ll || (mic && mine != pickedMic())) break;   // longer clips were asked for, or another microphone
       if (!mic && now100() - look > 20000000) { look = now100(); std::wstring want = chooseOut(id); if (want != id || chosen != picked()) break; }          // headset switched, or a different source picked
     }
