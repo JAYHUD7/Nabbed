@@ -45,9 +45,9 @@ function again(why) { if (done || failed) return; if (tries >= 6) return fail(wh
 addEventListener('pagehide', () => { if (ch && ch.readyState === 'open') ch.send('bye'); if (pc) pc.close(); });   // frees the PC for the next scan
 function finish() {
   done = true; ch.send('got ' + got); file = new File(parts, 'nabbed.mp4', { type: 'video/mp4' }); parts.length = 0; const url = URL.createObjectURL(file); $('v').src = url; $('v').hidden = false; $('v').play().catch(() => {}); $('down').href = url; $('bar').hidden = true;
-  const can = !!(navigator.canShare && navigator.canShare({ files: [file] })); note('ready, can share this file: ' + can); $('save').hidden = !can; $('down').hidden = false; if (!can) $('down').classList.remove('quiet'); show('Your video is here', can ? 'Tap Save to Photos, then Save Video.' : 'Tap Download to keep it.');
+  const can = !!(navigator.canShare && navigator.canShare({ files: [file] })); note('ready, can share this file: ' + can); $('save').hidden = !can; $('down').hidden = can; if (!can) $('down').classList.remove('quiet'); show('Your video is here', can ? 'Tap the button, then Save Video.' : 'Tap Download to keep it.');
 }
-$('save').onclick = async () => { note('tapped save'); try { await navigator.share({ files: [file] }); note('share finished'); show('Done', 'If you picked Save Video, it\'s in your Photos app.'); } catch (e) { note('share: ' + e.name + ' ' + e.message); if (e.name !== 'AbortError') show('That didn\'t work', 'Use Download it instead.'); } };
+$('save').onclick = async () => { note('tapped save'); try { await navigator.share({ files: [file] }); note('share finished'); show('Done', 'If you picked Save Video, it\'s in your Photos app.'); } catch (e) { note('share: ' + e.name + ' ' + e.message); if (e.name !== 'AbortError') show('That didn\'t work', 'Use Download it instead.'), $('down').hidden = false; } };
 $('down').onclick = () => note('tapped download'); addEventListener('hashchange', () => location.reload());
 start().catch(e => fail(e.name + ' ' + e.message));
 </script>
