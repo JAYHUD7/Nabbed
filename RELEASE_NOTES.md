@@ -1,18 +1,17 @@
-Send a clip to your phone and save it straight to your photos.
+Share to Discord in one click, with no setup.
 
-## Save to Photos
+## Share to Discord
 
-Click **Send to phone**, scan the code, and tap **Save to Photos**. On iPhone, choose **Save Video** and it's in your Photos app. No more digging through Downloads.
+Click **Share to Discord** on any clip. Nabbed makes it small enough for Discord if it needs to, copies it, and brings Discord to the front. Click any chat, a friend or a server, and press **Ctrl+V**.
 
-- **Nothing to install** on your phone, and no account
-- **Your video stays on your own Wi-Fi.** It goes straight from your PC to your phone, encrypted. The code opens a small page on GitHub, but the video never goes there
-- On Android, tap **Save video** and it downloads to your phone
-- If your phone can't connect that way, the page offers the old way instead
+- **No setup.** No links to paste, and you don't need to run the server
+- **Works in any chat**, not just one channel
+- Nothing is sent until you paste it
+- If you'd rather post straight to one channel without pasting, you can still set that up in **Settings**
 
 ## Good to know
 
-- Your phone and PC need to be on the same Wi-Fi, and your phone needs internet to open the page
-- Videos over 700 MB use the old way, because they're too big for a phone's browser to hold
-- Tested on an iPhone. I haven't tried a real Android phone yet. Tell me how yours does [here](../../issues/new?template=problem.yml)
+- Discord's free limit is 10 MB, so longer clips come out at a lower resolution. Clips over 5 minutes need trimming first
+- Nabbed keeps your clip at 60 fps. If it plays at 30 fps in Discord, that's happening on Discord's side
 
 **Windows will probably warn you** the first time, because the app isn't signed yet. Click **More info**, then **Run anyway**.
