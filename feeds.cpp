@@ -51,7 +51,7 @@ static void poll(int g) {
 static void stream(int g) {
   DWORD id = 0, n = sizeof id; if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"ActiveUser", RRF_RT_REG_DWORD, nullptr, &id, &n) == ERROR_SUCCESS && id) core.myId = std::to_string(76561197960265728ull + id);
   SOCKET s = socket(AF_INET, SOCK_STREAM, 0); sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(49123); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); if (connect(s, (sockaddr*)&a, sizeof a)) { closesocket(s); for (int i = 0; i < 6 && live(g); i++) Sleep(500); return; } logf("live data is arriving"); DWORD to = 500; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char*)&to, sizeof to); std::string b, m; char q[16384];
-  while (live(g)) { core.me = narrow(cfg.me); int k = recv(s, q, sizeof q, 0); if (k == 0 || (k < 0 && WSAGetLastError() != WSAETIMEDOUT)) break; if (k < 0) continue; heard++; b.append(q, k); clock_(); while (Feeds::next(b, m)) core.rocket(m); } closesocket(s);
+  while (live(g)) { core.me = narrow(engine::nameIn(g)); int k = recv(s, q, sizeof q, 0); if (k == 0 || (k < 0 && WSAGetLastError() != WSAETIMEDOUT)) break; if (k < 0) continue; heard++; b.append(q, k); clock_(); while (Feeds::next(b, m)) core.rocket(m); } closesocket(s);
 }
 static void loop() { WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); core.hit = tell; while (!quit) { int g = engine::playing(); if (g < 0 || !kGames[g].feed || !engine::triggers(kGames[g].id)) { cur = -1; Sleep(500); continue; } if (cur != g) { cur = g; core.reset(); } if (kGames[g].feed == League) poll(g); else if (kGames[g].feed == Rocket) stream(g); else serve(g); } WSACleanup(); }
 void start() { th = std::thread(loop); } void stop() { quit = true; th.join(); }

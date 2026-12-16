@@ -49,6 +49,7 @@ struct Settings {
   bool desktop = false, chime = false; int limit = 0, micVol = 100, sort = 0; std::wstring micId, folder;   // limit: GB, 0 = no limit. folder: empty = Videos\Nabbed
   bool autoMe = false, autoFriends = false, autoGame = false; int picky = 0, packs = 0, tail = 5;   // what may be clipped without a key press: nothing, unless chosen
   std::wstring words, me, discord;                              // your own on-screen triggers ("a|b + c"), and your name in games
+  std::map<std::string, std::wstring> names;                     // your name in one game, by game id. Empty: use me
   std::wstring sound;                                  // output to record; empty = choose automatically
   std::wstring ignore;                                 // extra exe names, comma separated
 };
@@ -67,6 +68,8 @@ void logf(const char* f, ...);
 int64_t now100();
 
 namespace engine {
+void setName(const std::string& game, const std::wstring& name);   // your name in one game; empty goes back to the usual one
+std::wstring nameIn(int game);                             // by kGames index, -1 for any other game
 bool inGame();                                             // a game is on, not just the desktop
 struct Snap { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; int codec = 0; std::vector<int16_t> pcm, own, voice; std::wstring game; };
 void start(); void stop();
