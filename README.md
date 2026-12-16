@@ -27,7 +27,7 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 - **Works with TikTok.** Finished videos are always H.264, even if you record in AV1.
 - **Looks how you want.** Eight themes, including a light one.
 - **Writes captions by itself** and lights up each word as it's spoken. It runs on your PC, as an optional 65 MB add-on.
-- **Posts to your Discord** in one click, shrunk to fit if it needs to be.
+- **Shares to Discord** in one click. It shrinks the clip to fit, copies it and opens Discord, so you just press Ctrl+V in any chat. No setup.
 - **Sends videos to your phone.** Scan a QR code and save to your photos, over your own Wi-Fi.
 - **Stays out of the way.** No pop-ups while you play, no account, no ads, no watermark.
 - **Works with Stream Deck.** The plugin is built in, under Settings.
@@ -75,7 +75,7 @@ Your clips stay on your PC. There's no account and no tracking. By itself, Nabbe
 
 The first time you make captions, Nabbed downloads the caption add-on from this page. Your sound stays on your PC.
 
-If you set up Discord, clips go there only when you click **Post to Discord**. They go straight to the channel you picked. The link is stored encrypted on your PC.
+**Share to Discord** copies the clip and opens Discord; nothing is sent until you paste it. If you choose to post straight to one channel in Settings, clips go there only when you click **Share to Discord**, and the link is stored encrypted on your PC.
 
 Sending to your phone works over your own network. The QR code opens [a small page](web/index.html) on GitHub, because phones only let secure pages save to your photos. The video itself goes straight from your PC to your phone, encrypted, and never to GitHub. If that can't connect, the page offers a plain link to your PC instead, which isn't encrypted. The code is random, works only while it's on screen, and only gives access to that one video.
 
