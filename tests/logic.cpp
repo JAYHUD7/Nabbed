@@ -6,6 +6,8 @@
 #include "../sfx.h"
 #include "../share.h"
 #include "../talk.h"
+#include "../feeds.h"
+#include "../games.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -77,4 +79,13 @@ int main(int c,char**){ Project p; p.files={L"C:\\a\\x.mp4"}; Part q; q.to=10; p
  { std::wstring tok(68,L'a'); tok[3]=L'-'; tok[9]=L'_'; std::string want="https://discord.com/api/webhooks/123456789012345678/"+std::string(tok.begin(),tok.end()); std::wstring id=L"/api/webhooks/123456789012345678/"; OK(share::link(L"  https://discord.com"+id+tok+L"\r\n")==want); OK(share::link(L"https://ptb.discord.com/api/v10/webhooks/123456789012345678/"+tok+L"?wait=true")==want); OK(share::link(L"https://discordapp.com"+id+tok+L"/")==want); for(auto&b:{L"http://discord.com"+id+tok,L"https://discord.com.evil.com"+id+tok,L"https://evil.com"+id+tok,L"https://discord.com@evil.com"+id+tok,L"https://discord.com"+id,L"https://discord.com"+id+L"short",L"https://discord.com"+id+tok+L"/../x",L"https://discord.com/api/webhooks/abc/"+tok,L"https://discord.com/api/vx/webhooks/123456789012345678/"+tok,std::wstring(L"hello"),std::wstring()}) OK(share::link(b).empty()); OK(share::fileName("a\"b\r\n.mp4")=="a_b__.mp4"); }
  { Project a; a.files={L"a"}; Part q; q.to=10; a.parts={q}; a.hits={{L"x",9.9,1,false}}; auto o=a; a.cutAt(5); o=a; a.parts[0].speed=2; a.follow(o); OK(eq(a.hits[0].at,7.4)); }
  if(c>1) for(auto s:{"http://192.168.1.23:51234/k7f3a9","http://10.0.0.5:8080/a","http://192.168.100.200:65535/0123456789abcdef0123456789","hello"}) { auto m=qr::make(s); printf("QR %s\n",s); for(auto&r:m){for(char q:r)putchar(q?'#':'.');putchar('\n');} printf("END\n"); }
+ { for(auto& G:kGames){ OK(trigCount(G)>=2&&trigCount(G)<=12); } auto cnt=[](const char* id){ for(auto& G:kGames) if(!strcmp(G.id,id)) return trigCount(G); return 0; }; OK(cnt("cs2")==10&&cnt("dota2")==9&&cnt("lol")==12&&cnt("rl")==12);
+   std::vector<int> got; Feeds f; f.hit=[&](int i,const wchar_t*,double){ got.push_back(i); }; auto has=[&](int i){ return std::find(got.begin(),got.end(),i)!=got.end(); };
+   auto cs=[&](int k,int hs,int hp,const char* wep){ char b[900]; snprintf(b,900,"{\"provider\":{\"steamid\":\"7\"},\"map\":{\"phase\":\"live\"},\"player\":{\"steamid\":\"7\",\"activity\":\"playing\",\"team\":\"CT\",\"state\":{\"health\":%d,\"round_kills\":%d,\"round_killhs\":%d},\"weapons\":{\"weapon_0\":{\"name\":\"weapon_knife\",\"type\":\"Knife\",\"state\":\"%s\"},\"weapon_1\":{\"name\":\"weapon_ak47\",\"type\":\"Rifle\",\"state\":\"%s\"}}}}",hp,k,hs,wep,strcmp(wep,"active")?"active":"holstered"); f.cs2(b); };
+   cs(0,0,100,"holstered"); OK(got.empty()); cs(1,1,100,"holstered"); OK(has(0)&&has(7)&&!has(8)&&!has(6)); got.clear(); cs(2,1,100,"active"); OK(has(0)&&has(8)&&has(6)&&!has(7)); got.clear(); cs(2,1,0,"active"); OK(has(9)); got.clear(); cs(0,0,100,"holstered"); OK(got.empty());
+   Feeds d; d.hit=f.hit; got.clear(); auto dt=[&](int k,int s,int dd){ char b[300]; snprintf(b,300,"{\"player\":{\"kills\":%d,\"kill_streak\":%d,\"deaths\":%d,\"team_name\":\"radiant\"},\"map\":{\"win_team\":\"none\"}}",k,s,dd); d.now+=1; d.dota(b); };
+   dt(0,0,0); dt(1,1,0); dt(2,2,0); dt(3,3,0); OK(has(1)&&has(4)&&!has(5)); dt(4,4,0); OK(has(5)); dt(5,5,0); OK(has(6)&&has(2)&&!has(7)); dt(5,5,1); OK(has(8));
+   Feeds l; l.hit=f.hit; got.clear(); l.league("{\"Events\":[]}","Me#EUW"); l.league("{\"Events\":[{\"EventID\":1,\"EventName\":\"FirstBlood\",\"Recipient\":\"Me\"},{\"EventID\":2,\"EventName\":\"Multikill\",\"KillerName\":\"Me\",\"KillStreak\":4},{\"EventID\":3,\"EventName\":\"DragonKill\",\"KillerName\":\"Me\",\"Stolen\":\"False\"},{\"EventID\":4,\"EventName\":\"TurretKilled\",\"KillerName\":\"Me\"},{\"EventID\":5,\"EventName\":\"ChampionKill\",\"KillerName\":\"Them\",\"VictimName\":\"Me\"}]}","Me#EUW");
+   OK(has(8)&&has(1)&&has(6)&&has(7)&&has(9)&&!has(4)&&has(10)&&has(11)&&!has(0));
+   Feeds r; r.hit=f.hit; got.clear(); r.rocket("{\"Event\":\"StatfeedEvent\",\"Data\":{\"EventName\":\"AerialGoal\",\"MainTarget\":{\"Name\":\"x\"}}}"); r.rocket("{\"Event\":\"StatfeedEvent\",\"Data\":{\"EventName\":\"MVP\",\"MainTarget\":{\"Name\":\"x\"}}}"); OK(has(6)&&has(11)); }
  printf("%d checks, %d bad\n",n,bad); return bad; }
