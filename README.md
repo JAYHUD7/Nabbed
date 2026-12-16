@@ -77,7 +77,7 @@ The first time you make captions, Nabbed downloads the caption add-on from this 
 
 If you set up Discord, clips go there only when you click **Post to Discord**. They go straight to the channel you picked. The link is stored encrypted on your PC.
 
-Sending to your phone works over your own network. The QR code opens [a small page](web/index.html) on GitHub, because phones only let secure pages save to your photos. The video itself goes straight from your PC to your phone, encrypted, and never to GitHub. The code is random, works only while it's on screen, and only gives access to that one video.
+Sending to your phone works over your own network. The QR code opens [a small page](web/index.html) on GitHub, because phones only let secure pages save to your photos. The video itself goes straight from your PC to your phone, encrypted, and never to GitHub. If that can't connect, the page offers a plain link to your PC instead, which isn't encrypted. The code is random, works only while it's on screen, and only gives access to that one video.
 
 ## What still needs testing
 

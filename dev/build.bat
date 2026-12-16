@@ -5,6 +5,8 @@ cd /d "%~dp0.."
 if not defined VSCMD_VER for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" >nul
 if not exist out\dev mkdir out\dev
 if not exist out\com.nabbed.clips.streamDeckPlugin echo dev> out\com.nabbed.clips.streamDeckPlugin
+rem Needs Git for Windows, CMake and Ninja the first time
+"%ProgramFiles%\Git\bin\bash.exe" rtc/get.sh out/rtc-msvc || exit /b 1
 set N=%*
 if "%N%"=="" set N=engine media ui library ocr feeds setup phone store share talk
 set S=

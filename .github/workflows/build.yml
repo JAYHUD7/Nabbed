@@ -36,6 +36,8 @@ jobs:
         with:
           name: Nabbed
           path: out
+      - name: Check that the page the QR code opens is up to date
+        run: curl -fsS "https://jayhud7.github.io/Nabbed/?$GITHUB_RUN_ID" | cmp - web/index.html
       - name: Make the draft release
         run: |
           V=$(sed -n 's/.*NABBED_VERSION "\(.*\)".*/\1/p' version.h)
