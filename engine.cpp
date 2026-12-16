@@ -239,7 +239,12 @@ struct Session {
     if (FAILED(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx)) &&
         FAILED(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return false;
     // Copying one frame is a sliver of work for the card, but it has to happen on time, even when a game keeps the card at 100%.
-    { static bool once = false; if (!once) { once = true; typedef LONG(WINAPI * F)(HANDLE, int); auto f = (F)(void*)GetProcAddress(LoadLibraryW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); int got = 2; if (f) { if (f(GetCurrentProcess(), 4) >= 0) got = 4; else if (f(GetCurrentProcess(), 3) >= 0) got = 3; } logf("graphics queue priority %d", got); } Com<IDXGIDevice> gd; if (SUCCEEDED(dev.as(gd))) { HRESULT p = gd->SetGPUThreadPriority(7); if (FAILED(p)) logf("queue boost refused %08lx", p); } }
+    // Measured in CoD on a 4090 (PresentMon, 2026-12-16): "high" (4) with a queue boost of 7 cost the game about 18% fps and wrecked its
+    // 1% lows, even when Nabbed only took the frame and dropped it. "Above normal" (3) with no boost cost nothing and missed no frames.
+    // NABBED_GPUPRIO (0-5) and NABBED_BOOST (0-7) override both for measuring.
+    { const char* pe = getenv("NABBED_GPUPRIO"); const char* be = getenv("NABBED_BOOST"); int want = pe ? atoi(pe) : 3, boost = be ? atoi(be) : 0;
+      static bool once = false; if (!once) { once = true; typedef LONG(WINAPI * F)(HANDLE, int); auto f = (F)(void*)GetProcAddress(LoadLibraryW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); int got = 2; if (f && want != 2) { if (f(GetCurrentProcess(), want) >= 0) got = want; else if (want > 3 && f(GetCurrentProcess(), 3) >= 0) got = 3; } logf("graphics queue priority %d", got); }
+      Com<IDXGIDevice> gd; if (boost && SUCCEEDED(dev.as(gd))) { HRESULT p = gd->SetGPUThreadPriority(boost); if (FAILED(p)) logf("queue boost refused %08lx", p); } logf("queue boost %d", boost); }
     Com<ID3D11Multithread> mt; if (SUCCEEDED(ctx.as(mt))) mt->SetMultithreadProtected(TRUE); HRESULT hr = o.as(o1); if (SUCCEEDED(hr)) hr = o1->DuplicateOutput(dev, &dup); if (FAILED(hr)) { logf("screen capture unavailable %08lx", hr); return false; }
     DXGI_OUTDUPL_DESC dd; dup->GetDesc(&dd); sw = dd.ModeDesc.Width; sh = dd.ModeDesc.Height; if (dd.ModeDesc.RefreshRate.Denominator) hz = dd.ModeDesc.RefreshRate.Numerator / double(dd.ModeDesc.RefreshRate.Denominator); if (hz < 20) hz = 60; screenHz = int(hz + .5); UINT tok; MFCreateDXGIDeviceManager(&tok, &mgr); mgr->ResetDevice(dev, tok);
     auto size = [&](int mh, int mw) { h = std::min(sh, mh); w = int(int64_t(sw) * h / sh); if (w > mw) { w = mw; h = int(int64_t(sh) * w / sw); } w = (w + 1) & ~1; h &= ~1; };
@@ -280,6 +285,13 @@ struct Session {
   R frame(int64_t t, float rate) {
     if (dead) return Dead; count = 0; collect(); Com<IDXGIResource> r; DXGI_OUTDUPL_FRAME_INFO fi; HRESULT hr = dup->AcquireNextFrame(0, &fi, &r); if (hr == DXGI_ERROR_WAIT_TIMEOUT) return Ok; if (FAILED(hr)) return Lost;
     if (!fi.LastPresentTime.QuadPart) { dup->ReleaseFrame(); return Ok; } static LARGE_INTEGER f = []{ LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }(); shown = fi.LastPresentTime.QuadPart / f.QuadPart * 10000000 + fi.LastPresentTime.QuadPart % f.QuadPart * 10000000 / f.QuadPart; count = std::max<int>(1, fi.AccumulatedFrames);
+#ifdef NABBED_DEVBUILD
+    static const int stage_ = getenv("NABBED_STAGE") ? atoi(getenv("NABBED_STAGE")) : 2;   // measuring only: 0 = take the frame and drop it, 1 = also convert it, 2 = everything
+#else
+    const int stage_ = 2;
+#endif
+    if (stage_ == 0) { dup->ReleaseFrame(); return Ok; }
+    if (stage_ == 1 && hw) { Com<ID3D11Texture2D> x; r.as(x); D3D11_VIDEO_PROCESSOR_STREAM st = {}; st.Enable = TRUE; Com<ID3D11VideoProcessorInputView> live; D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC id = {}; id.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (SUCCEEDED(vd->CreateVideoProcessorInputView(x, ve, &id, &live))) { st.pInputSurface = live; vc->VideoProcessorBlt(vp, ov[made++ % N], 0, 1, &st); } ctx->Flush(); dup->ReleaseFrame(); return Ok; }
     if (shotWanted && !snapAge) { Com<ID3D11Texture2D> y; if (SUCCEEDED(r.as(y))) { shotWanted = false; grab(y); } } size_t waiting; { std::lock_guard<std::mutex> l(qm); waiting = jobs.size(); } if (waiting > N - 4 || (hw && made - enc.outs > N - 3)) { dropped++; dup->ReleaseFrame(); return Ok; } Com<ID3D11Texture2D> x; r.as(x); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s);
     if (hw) { D3D11_VIDEO_PROCESSOR_STREAM st = {}; st.Enable = TRUE; int i = made % N; Com<ID3D11VideoProcessorInputView> live; bool done = false;
       if (direct) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC id = {}; id.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (SUCCEEDED(vd->CreateVideoProcessorInputView(x, ve, &id, &live))) { st.pInputSurface = live; done = SUCCEEDED(vc->VideoProcessorBlt(vp, ov[i], 0, 1, &st)); } if (!done) { direct = false; logf("using the two-step copy"); } }
