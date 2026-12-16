@@ -1,21 +1,18 @@
-Captions that write themselves.
+Send a clip to your phone and save it straight to your photos.
 
-## Automatic captions
+## Save to Photos
 
-Open a clip in the editor, go to **Text**, then **Captions**, and click **Make captions**. Nabbed writes down what's said and lights up each word as it's spoken.
+Click **Send to phone**, scan the code, and tap **Save to Photos**. On iPhone, choose **Save Video** and it's in your Photos app. No more digging through Downloads.
 
-- **It stays on your PC.** Nothing is uploaded, and there's no account and no limit
-- **They stay in step.** Cut, reorder or slow down the video and the captions follow
-- **Make them yours.** Pick the style, font, colors and size, and drag them where you want
-- **Fix a word** by clicking its line. The trash button removes a line
-- The first time, it downloads a 65 MB add-on. If you never use captions, nothing is downloaded
-
-Gunfire and explosions can fool speech programs into hearing words that aren't there, so Nabbed leaves out anything it isn't sure about.
+- **Nothing to install** on your phone, and no account
+- **Your video stays on your own Wi-Fi.** It goes straight from your PC to your phone, encrypted. The code opens a small page on GitHub, but the video never goes there
+- On Android, tap **Save video** and it downloads to your phone
+- If your phone can't connect that way, the page offers the old way instead
 
 ## Good to know
 
-- Quiet talking under loud gunfire will have mistakes. If you turn on **Record my microphone**, your own voice is much easier to hear
-- It's meant to work in many languages, but I've only tested English. Tell me how yours does [here](../../issues/new?template=problem.yml)
-- Captions use [whisper.cpp](https://github.com/ggml-org/whisper.cpp), which is free and open source
+- Your phone and PC need to be on the same Wi-Fi, and your phone needs internet to open the page
+- Videos over 700 MB use the old way, because they're too big for a phone's browser to hold
+- Tested on an iPhone. I haven't tried a real Android phone yet. Tell me how yours does [here](../../issues/new?template=problem.yml)
 
 **Windows will probably warn you** the first time, because the app isn't signed yet. Click **More info**, then **Run anyway**.

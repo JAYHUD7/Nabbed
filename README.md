@@ -28,7 +28,7 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 - **Looks how you want.** Eight themes, including a light one.
 - **Writes captions by itself** and lights up each word as it's spoken. It runs on your PC, as an optional 65 MB add-on.
 - **Posts to your Discord** in one click, shrunk to fit if it needs to be.
-- **Sends videos to your phone** with a QR code, over your own Wi-Fi.
+- **Sends videos to your phone.** Scan a QR code and save to your photos, over your own Wi-Fi.
 - **Stays out of the way.** No pop-ups while you play, no account, no ads, no watermark.
 - **Works with Stream Deck.** The plugin is built in, under Settings.
 
@@ -77,7 +77,7 @@ The first time you make captions, Nabbed downloads the caption add-on from this 
 
 If you set up Discord, clips go there only when you click **Post to Discord**. They go straight to the channel you picked. The link is stored encrypted on your PC.
 
-Sending to your phone works over your own network. The link is random, works only while the QR code is on screen, and only gives access to that one video.
+Sending to your phone works over your own network. The QR code opens [a small page](web/index.html) on GitHub, because phones only let secure pages save to your photos. The video itself goes straight from your PC to your phone, encrypted, and never to GitHub. If that can't connect, the page offers a plain link to your PC instead, which isn't encrypted. The code is random, works only while it's on screen, and only gives access to that one video.
 
 ## What still needs testing
 
@@ -96,7 +96,7 @@ When something goes wrong, **Settings > Copy log** gives you a short log to past
 Nabbed is written in C++ and builds on Linux with mingw-w64:
 
 ```bash
-sudo apt install g++ mingw-w64 zip
+sudo apt install g++ mingw-w64 zip cmake ninja-build git
 bash b.sh
 g++ -std=c++17 tests/logic.cpp -o logic && ./logic
 g++ -std=c++17 tests/scan.cpp -o scan && ./scan
@@ -120,6 +120,7 @@ The app ends up at `out/Nabbed.exe`. Every release here is built from this code 
 | `library.cpp`, `shelf.h`, `pages.h`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
 | `talk.h`, `talk.cpp`, `caps/` | Captions, and the small program that listens, built from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | `phone.cpp`, `share.cpp`, `setup.cpp` | Phone transfer, Discord, installing, updates |
+| `rtc/`, `web/` | The direct connection to a phone, built from [libdatachannel](https://github.com/paullouisageneau/libdatachannel), and the page the QR code opens |
 | `deck/` | The Stream Deck plugin |
 | `dev/` | Building and testing on Windows with Visual Studio |
 
