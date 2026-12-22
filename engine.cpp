@@ -2,7 +2,8 @@
 #include "nabbed.h"
 #include <initguid.h>
 #include <d3d11_4.h>
-#include <dxgi1_5.h>
+#include <dxgi1_6.h>
+#include <d3dcompiler.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -241,6 +242,28 @@ struct Encoder {
 // ---------- capture: screen -> graphics card scaler -> encoder. Pixels never touch the processor on the normal path ----------
 struct Session {
   Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput1> o1; Com<IDXGIOutputDuplication> dup; Com<IMFDXGIDeviceManager> mgr; Encoder enc; int sw = 0, sh = 0, w = 0, h = 0, fps = 60, made = 0, dropped = 0; bool hw = true, direct = true; std::atomic<bool> dead{false}, stop{false}; std::thread et; std::mutex qm; struct Job { Com<IMFSample> s; int64_t t; float fps; }; std::deque<Job> jobs; HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr); double hz = 60; enum { N = 20 };
+  // HDR desktop: the old capture call hands back the HDR picture clipped to 8 bits, so SDR content shown brighter than 80 nits comes out blown out.
+  // Instead take it in 16-bit floats, divide by the SDR brightness Windows uses, bring anything brighter than white back to white (keeping its colour), and continue as usual.
+  bool hdrOn = false; float white = 2.5f; int64_t whiteAt = 0; wchar_t devName[32] = {}; Com<ID3D11Texture2D> toned; Com<IDXGIResource> tonedRes; Com<ID3D11RenderTargetView> rtv; Com<ID3D11VertexShader> tvs; Com<ID3D11PixelShader> tps; Com<ID3D11Buffer> tcb;
+  static float sdrWhite(const wchar_t* gdi) {             // the SDR content brightness slider, as a multiple of 80 nits
+    UINT32 np = 0, nm = 0; if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm)) return 0; std::vector<DISPLAYCONFIG_PATH_INFO> p(np); std::vector<DISPLAYCONFIG_MODE_INFO> m(nm); if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p.data(), &nm, m.data(), nullptr)) return 0;
+    for (UINT32 i = 0; i < np; i++) { DISPLAYCONFIG_SOURCE_DEVICE_NAME s = {}; s.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; s.header.size = sizeof s; s.header.adapterId = p[i].sourceInfo.adapterId; s.header.id = p[i].sourceInfo.id; if (DisplayConfigGetDeviceInfo(&s.header) || wcscmp(s.viewGdiDeviceName, gdi)) continue;
+      DISPLAYCONFIG_SDR_WHITE_LEVEL w = {}; w.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL; w.header.size = sizeof w; w.header.adapterId = p[i].targetInfo.adapterId; w.header.id = p[i].targetInfo.id; if (!DisplayConfigGetDeviceInfo(&w.header) && w.SDRWhiteLevel >= 1000) return w.SDRWhiteLevel / 1000.f; } return 0; }
+  bool toneReady() {
+    if (!tps) { typedef HRESULT(WINAPI * Compile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**); static HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll"); auto cc = lib ? (Compile)(void*)GetProcAddress(lib, "D3DCompile") : nullptr; if (!cc) { logf("HDR: no shader compiler"); return false; }
+      static const char src_[] = "cbuffer C : register(b0) { float white; float3 pad; };\nTexture2D<float4> t : register(t0);\nvoid vs(uint i : SV_VertexID, out float4 p : SV_Position) { float2 u = float2((i << 1) & 2, i & 2); p = float4(u * float2(2, -2) + float2(-1, 1), 0, 1); }\nfloat4 ps(float4 p : SV_Position) : SV_Target {\n  float3 c = max(t.Load(int3(p.xy, 0)).rgb / white, 0); float m = max(c.r, max(c.g, c.b));\n  if (m > 1) c /= m;\n  c = saturate(c); c = lerp(c * 12.92, 1.055 * pow(c, 1 / 2.4) - 0.055, step(0.0031308, c)); return float4(c, 1); }"; Com<ID3DBlob> v, q, err; if (FAILED(cc(src_, sizeof src_ - 1, "tone", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &v, &err)) || FAILED(cc(src_, sizeof src_ - 1, "tone", nullptr, nullptr, "ps", "ps_4_0", 0, 0, &q, &err))) { logf("HDR: shader failed %s", err ? (const char*)err->GetBufferPointer() : ""); return false; }
+      if (FAILED(dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &tvs)) || FAILED(dev->CreatePixelShader(q->GetBufferPointer(), q->GetBufferSize(), nullptr, &tps))) return false; D3D11_BUFFER_DESC b = {16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0}; if (FAILED(dev->CreateBuffer(&b, nullptr, &tcb))) return false; }
+    DXGI_OUTDUPL_DESC d; dup->GetDesc(&d); D3D11_TEXTURE2D_DESC t = {d.ModeDesc.Width, d.ModeDesc.Height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0};
+    if (toned) { D3D11_TEXTURE2D_DESC o; toned->GetDesc(&o); if (o.Width == t.Width && o.Height == t.Height) return true; } toned.reset(); rtv.reset(); tonedRes.reset(); return SUCCEEDED(dev->CreateTexture2D(&t, nullptr, &toned)) && SUCCEEDED(dev->CreateRenderTargetView(toned, nullptr, &rtv)) && SUCCEEDED(toned.as(tonedRes)); }
+  HRESULT duplicate() {                                    // the screen feed, in HDR when Windows shows HDR
+    dup.reset(); hdrOn = false; Com<IDXGIOutput6> o6; DXGI_OUTPUT_DESC1 d1; if (SUCCEEDED(o1.as(o6)) && SUCCEEDED(o6->GetDesc1(&d1)) && d1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) {
+      const DXGI_FORMAT f[] = {DXGI_FORMAT_R16G16B16A16_FLOAT}; HRESULT r = o6->DuplicateOutput1(dev, 0, 1, f, &dup); if (SUCCEEDED(r) && toneReady()) { hdrOn = true; wcsncpy(devName, d1.DeviceName, 31); white = sdrWhite(devName); if (white <= 0) white = 2.5f; whiteAt = now100(); logf("HDR screen: SDR white %.0f nits", white * 80); return r; } dup.reset(); logf("HDR capture unavailable %08lx, using the plain way", (unsigned long)r); }
+    return o1->DuplicateOutput(dev, &dup); }
+  bool tone(Com<IDXGIResource>& r) {                       // HDR frame in, the same frame as plain 8-bit colour out, on the card
+    Com<ID3D11Texture2D> raw; Com<ID3D11ShaderResourceView> sv; if (FAILED(r.as(raw)) || FAILED(dev->CreateShaderResourceView(raw, nullptr, &sv))) return false; const int64_t n = now100(); if (n - whiteAt > 20000000) { whiteAt = n; const float v = sdrWhite(devName); if (v > 0) white = v; }
+    const float c[4] = {white, 0, 0, 0}; ctx->UpdateSubresource(tcb, 0, nullptr, c, 0, 0); D3D11_TEXTURE2D_DESC d; toned->GetDesc(&d); D3D11_VIEWPORT vp_ = {0, 0, float(d.Width), float(d.Height), 0, 1}; ID3D11RenderTargetView* rt = rtv; ID3D11ShaderResourceView* s = sv; ID3D11Buffer* b = tcb;
+    ctx->OMSetRenderTargets(1, &rt, nullptr); ctx->RSSetViewports(1, &vp_); ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(tvs, nullptr, 0); ctx->PSSetShader(tps, nullptr, 0); ctx->PSSetShaderResources(0, 1, &s); ctx->PSSetConstantBuffers(0, 1, &b); ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* none = nullptr; ctx->PSSetShaderResources(0, 1, &none); ID3D11RenderTargetView* nort = nullptr; ctx->OMSetRenderTargets(1, &nort, nullptr); r = tonedRes; return true; }
   Com<ID3D11VideoDevice> vd; Com<ID3D11VideoContext> vc; Com<ID3D11VideoProcessorEnumerator> ve; Com<ID3D11VideoProcessor> vp; Com<ID3D11Texture2D> src, pool[N], stage; Com<ID3D11Texture2D> peek; int peekAge = 0; int64_t peekAt = 0; Com<ID3D11VideoProcessorInputView> iv; Com<ID3D11VideoProcessorOutputView> ov[N];
   bool open(HMONITOR mon) {
     Com<IDXGIFactory1> f; if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return false; Com<IDXGIAdapter1> a; Com<IDXGIOutput> o; bool found = false;
@@ -254,7 +277,7 @@ struct Session {
     { const char* pe = getenv("NABBED_GPUPRIO"); const char* be = getenv("NABBED_BOOST"); int want = pe ? atoi(pe) : 3, boost = be ? atoi(be) : 0;
       static bool once = false; if (!once) { once = true; typedef LONG(WINAPI * F)(HANDLE, int); auto f = (F)(void*)GetProcAddress(LoadLibraryW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); int got = 2; if (f && want != 2) { if (f(GetCurrentProcess(), want) >= 0) got = want; else if (want > 3 && f(GetCurrentProcess(), 3) >= 0) got = 3; } logf("graphics queue priority %d", got); }
       Com<IDXGIDevice> gd; if (boost && SUCCEEDED(dev.as(gd))) { HRESULT p = gd->SetGPUThreadPriority(boost); if (FAILED(p)) logf("queue boost refused %08lx", p); } logf("queue boost %d", boost); }
-    Com<ID3D11Multithread> mt; if (SUCCEEDED(ctx.as(mt))) mt->SetMultithreadProtected(TRUE); HRESULT hr = o.as(o1); if (SUCCEEDED(hr)) hr = o1->DuplicateOutput(dev, &dup); if (FAILED(hr)) { logf("screen capture unavailable %08lx", hr); return false; }
+    Com<ID3D11Multithread> mt; if (SUCCEEDED(ctx.as(mt))) mt->SetMultithreadProtected(TRUE); HRESULT hr = o.as(o1); if (SUCCEEDED(hr)) hr = duplicate(); if (FAILED(hr)) { logf("screen capture unavailable %08lx", hr); return false; }
     DXGI_OUTDUPL_DESC dd; dup->GetDesc(&dd); sw = dd.ModeDesc.Width; sh = dd.ModeDesc.Height; if (dd.ModeDesc.RefreshRate.Denominator) hz = dd.ModeDesc.RefreshRate.Numerator / double(dd.ModeDesc.RefreshRate.Denominator); if (hz < 20) hz = 60; screenHz = int(hz + .5); UINT tok; MFCreateDXGIDeviceManager(&tok, &mgr); mgr->ResetDevice(dev, tok);
     auto size = [&](int mh, int mw) { h = std::min(sh, mh); w = int(int64_t(sw) * h / sh); if (w > mw) { w = mw; h = int(int64_t(sh) * w / sw); } w = (w + 1) & ~1; h &= ~1; };
     struct Try { int res, fps, codec; } tries[] = {{cfg.res, cfg.fps, cfg.av1 ? mux::AV1 : 0}, {cfg.res, cfg.fps, 0}, {cfg.res, std::min(cfg.fps, 60), 0}, {1080, std::min(cfg.fps, 60), 0}}; hw = false;
@@ -264,7 +287,7 @@ struct Session {
     logf("capture %dx%d -> %dx%d hw=%d codec=%d", sw, sh, w, h, hw, enc.codec); std::lock_guard<std::mutex> l(mx); if (!ring.empty() && (vw != w || vh != h || isCodec != enc.codec || hdr != enc.seq)) ring.clear(), feedGen++; hdr = enc.seq; vw = w; vh = h; vf = fps; isCodec = enc.codec; et = std::thread([this]{ encodeLoop(); }); return true;
   }
   bool rejoin() {                                          // Windows interrupted the screen feed: pick it up again, keep everything recorded so far
-    dup.reset(); for (int i = 0; i < 60 && !quit; i++) { HRESULT hr = o1->DuplicateOutput(dev, &dup); if (SUCCEEDED(hr)) { DXGI_OUTDUPL_DESC d; dup->GetDesc(&d); return int(d.ModeDesc.Width) == sw && int(d.ModeDesc.Height) == sh; } if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) return false; Sleep(i < 10 ? 10 : 50); } return false;
+    dup.reset(); for (int i = 0; i < 60 && !quit; i++) { HRESULT hr = duplicate(); if (SUCCEEDED(hr)) { DXGI_OUTDUPL_DESC d; dup->GetDesc(&d); return int(d.ModeDesc.Width) == sw && int(d.ModeDesc.Height) == sh; } if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) return false; Sleep(i < 10 ? 10 : 50); } return false;
   }
   ~Session() { stop = true; SetEvent(ev); if (et.joinable()) et.join(); CloseHandle(ev); }
   void encodeLoop() {                                      // on its own thread, so a slow moment in the encoder never delays the next frame
@@ -300,6 +323,7 @@ struct Session {
     const int stage_ = 2;
 #endif
     if (stage_ == 0) { dup->ReleaseFrame(); return Ok; }
+    if (hdrOn && !tone(r)) { dup->ReleaseFrame(); return Lost; }
     if (stage_ == 1 && hw) { Com<ID3D11Texture2D> x; r.as(x); D3D11_VIDEO_PROCESSOR_STREAM st = {}; st.Enable = TRUE; Com<ID3D11VideoProcessorInputView> live; D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC id = {}; id.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (SUCCEEDED(vd->CreateVideoProcessorInputView(x, ve, &id, &live))) { st.pInputSurface = live; vc->VideoProcessorBlt(vp, ov[made++ % N], 0, 1, &st); } ctx->Flush(); dup->ReleaseFrame(); return Ok; }
     if (shotWanted && !snapAge) { Com<ID3D11Texture2D> y; if (SUCCEEDED(r.as(y))) { shotWanted = false; grab(y); } } size_t waiting; { std::lock_guard<std::mutex> l(qm); waiting = jobs.size(); } if (waiting > N - 4 || (hw && made - enc.outs > N - 3)) { dropped++; dup->ReleaseFrame(); return Ok; } Com<ID3D11Texture2D> x; r.as(x); Com<IMFSample> s; Com<IMFMediaBuffer> b; MFCreateSample(&s);
     if (hw) { D3D11_VIDEO_PROCESSOR_STREAM st = {}; st.Enable = TRUE; int i = made % N; Com<ID3D11VideoProcessorInputView> live; bool done = false;
