@@ -1,13 +1,11 @@
-Auto clips that fit the action.
+Clips look right with Windows HDR on.
 
-## Clips start and end with the action
+## HDR no longer blows out your clips
 
-Auto clips now listen to how busy your game sounds:
+With HDR turned on in Windows, clips used to come out too bright and washed out, worse the higher your SDR brightness slider was. Now Nabbed records as if HDR were off: normal colours that match what you see, whatever your SDR brightness is set to. HDR games are saved as normal video too.
 
-- **They start where the fight started.** If the shooting began before your kill, the clip reaches back to catch it, instead of cutting in halfway
-- **They keep rolling while it's still loud,** up to 15 seconds more, so a fight isn't cut off in the middle
-- **Moments close together become one clip.** A kill a few seconds after the last clip ends joins it, instead of making a second clip that repeats the same footage
-
-Auto clips can now be up to 40 seconds longer than your clip length. To make room, Nabbed keeps a little more video in memory while auto clips are on.
+- Switching HDR on or off while Nabbed is running is picked up right away
+- If your graphics card can't do it, Nabbed records the old way instead of stopping
+- Clips recorded before this update stay as they are
 
 **Windows will probably warn you** the first time, because the app isn't signed yet. Click **More info**, then **Run anyway**.
