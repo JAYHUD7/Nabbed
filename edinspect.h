@@ -32,6 +32,14 @@ static void insPair(const wchar_t* label, float x, float y, float w, Getf gx, Se
 static void flipBtn(const wchar_t* s, float x, float y, float w, bool on, std::function<void()> f) { RF r = rc(x, y, w, 24); fill(r, on ? 0x45454C : in(r) ? 0x2C2C32 : 0x18181C, 1, 3); { Raw keep; text(s, r, 11, on ? 0xFFFFFF : Soft, 600, 1); } hit(r, [f]{ mark(); f(); touch(); }); }
 
 #define PF(field) [](){ auto* q = insPart(); return q ? q->field : 0.f; }, [](float v) { if (auto* q = insPart()) q->field = v; }
+
+static void sizingPanel(RF r, int) {   // Resolve's Sizing palette on the Color page: the same transform as the Edit page's Inspector
+  const float x = r.left + 10, w = std::min(460.f, r.right - r.left - 20); float y = r.top + 34;
+  insRow(L"Zoom", x, y, w, []{ auto* q = insPart(); return q ? q->zx : 0.f; }, [](float v) { if (auto* q = insPart()) q->zx = q->zy = v; }, -.99f, 9, .005f, fmt(L"%.3f", 1, 1), 0); y += 30;
+  insRow(L"Pan", x, y, w, PF(px), -3, 3, .002f, fmt(L"%.0f", 1080), 0); y += 30;
+  insRow(L"Tilt", x, y, w, PF(py), -3, 3, .002f, fmt(L"%.0f", 1080), 0); y += 30;
+  insRow(L"Rotate", x, y, w, PF(rot), -180, 180, .2f, fmt(L"%.1f\u00B0"), 0); y += 36;
+  { Raw keep; wrap(L"Double-click a name to reset it. These are the clip's Transform settings, shared with the Edit page.", rc(x, y, r.right - r.left - 20, 34), 11, Mute, 500); } }
 static float clipVideo(float x, float y, float w) {          // returns where the next thing goes
   cut::Part* q = insPart(); if (!q) { text(L"Put the playhead on a clip to change it here.", rc(x, y, w, 20), 11, Mute); return y + 30; }
   static bool zlink = true;
