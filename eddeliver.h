@@ -2,7 +2,7 @@
 #pragma once
 #include <shobjidl.h>
 
-struct RJob { std::wstring name, out, what; cut::Project p; std::atomic<int> pct{0}, state{0}; double secs = 0; };   // state: 0 waiting, 1 rendering, 2 done, 3 failed, 4 stopped
+struct RJob { std::wstring name, out, what; cut::Project p; std::atomic<int> pct{0}, state{0}; std::atomic<float> lufs{-99}; double secs = 0; };   // state: 0 waiting, 1 rendering, 2 done, 3 failed, 4 stopped
 static std::vector<std::shared_ptr<RJob>> rq; static std::atomic<bool> rqRun{false}, rqStop{false};
 
 struct RPreset { const wchar_t* name; int ic; int shape, w, h, codec; float fps; };
@@ -25,7 +25,7 @@ static void runQueue() {
   if (rqRun) return; bool any = false; for (auto& j : rq) any |= j->state == 0; if (!any) { say(L"Add a job to the render queue first."); return; } rqRun = true; rqStop = false; E->reel->play(false);
   std::thread([]{ CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); std::wstring last; std::atomic<bool> stop{false};
     for (;;) { std::shared_ptr<RJob> j; for (auto& x : rq) if (x->state == 0) { j = x; break; } if (!j || rqStop) break; j->state = 1; j->pct = 0; wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); std::wstring tmp = std::wstring(t) + L"Nabbed"; CreateDirectoryW(tmp.c_str(), nullptr); tmp += L"\\render.mp4";
-      std::thread watch([&]{ while (j->state == 1) { if (rqStop) stop = true; Sleep(50); } }); bool ok = media::build(j->p, tmp, &j->pct, &stop); ok = ok && !stop && MoveFileExW(tmp.c_str(), j->out.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING); if (!ok) DeleteFileW(tmp.c_str()); j->state = ok ? 2 : stop ? 4 : 3; watch.join(); stop = false; if (ok) last = j->out; if (wnd) InvalidateRect(wnd, nullptr, FALSE); }
+      std::thread watch([&]{ while (j->state == 1) { if (rqStop) stop = true; Sleep(50); } }); bool ok = media::build(j->p, tmp, &j->pct, &stop); if (ok && j->p.norm) j->lufs = media::loudOut.load(); ok = ok && !stop && MoveFileExW(tmp.c_str(), j->out.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING); if (!ok) DeleteFileW(tmp.c_str()); j->state = ok ? 2 : stop ? 4 : 3; watch.join(); stop = false; if (ok) last = j->out; if (wnd) InvalidateRect(wnd, nullptr, FALSE); }
     rqRun = false; auto* f = new std::wstring(last); if (last.empty() || !wnd || !PostMessageW(wnd, WM_APP_THUMB, 3, (LPARAM)f)) delete f; MFShutdown(); CoUninitialize(); if (wnd) InvalidateRect(wnd, nullptr, FALSE); }).detach(); }
 
 static void addJob() {
@@ -40,7 +40,7 @@ static float renderSettings(float x, float y, float w) {
   auto& p = E->p; if (!E->typing) E->typeTarget = nullptr;
   { Raw keep; text(L"Render Settings", rc(x, y, w, 22), 13, 0xE8E8EE, 700); } y += 30;
   { const float bw = (w - 10) / 3; for (int i = 0; i < 6; i++) { const auto& q = kRPresets[i]; RF r = rc(x + (i % 3) * (bw + 5), y + (i / 3) * 62, bw, 56); const bool on = i == 0 ? E->rPreset <= 0 : E->rPreset == i; fill(r, on ? 0x3A2A26 : in(r) ? 0x2C2C32 : 0x1D1D22, 1, 5); edge(r, on ? Accent : 0xFFFFFF, on ? 1 : .06f, 5, 1); icon(q.ic, r.left + bw / 2 - 9, r.top + 9, 18, on ? 0xFFFFFF : Soft); { Raw keep; text(q.name, rc(r.left, r.top + 32, bw, 18), 10, on ? 0xFFFFFF : 0xB4B4BC, 600, 1); }
-      hit(r, [i]{ E->rPreset = i; if (i == 0) return; const auto& q = kRPresets[i]; mark(); if (q.shape >= 0) E->p.shape = q.shape; E->p.rW = q.w; E->p.rH = q.h; E->p.rCodec = q.codec; E->p.rFps = q.fps; touch(); }); } } y += 132;
+      hit(r, [i]{ E->rPreset = i; if (i == 0) return; const auto& q = kRPresets[i]; mark(); if (q.shape >= 0) E->p.shape = q.shape; E->p.rW = q.w; E->p.rH = q.h; E->p.rCodec = q.codec; E->p.rFps = q.fps; const std::wstring nm = q.name; for (int s = 0; s + 1 < cut::kNormCount; s++) if (nm.rfind(cut::kNorms[s].name, 0) == 0) { E->p.norm = true; E->p.normStd = s; E->p.normLufs = cut::kNorms[s].lufs; E->p.normPeak = cut::kNorms[s].peak; } touch(); }); } } y += 132;
   renderRangeBar(x, y, w); y += 40;
   insHead(L"File", x, y, w, false, []{});
   { Raw keep; text(L"Filename", rc(x, y, w * .36f, 26), 11, Soft, 500); RF f = rc(x + w * .36f, y, w * .64f, 26); const bool editing = E->typing && E->typeTarget == &E->outName; fill(f, 0x18181C, 1, 3); edge(f, editing ? Accent : 0xFFFFFF, editing ? 1 : .06f, 3, 1); text(outName() + (editing && (tick / 30) % 2 ? L"|" : L""), rc(f.left + 8, y, f.right - f.left - 14, 26), 11, 0xFFFFFF, 500);
@@ -56,13 +56,18 @@ static float renderSettings(float x, float y, float w) {
   insHead(L"Audio", x, y, w, false, []{});
   ddRow(L"Codec", L"AAC", x, y, w, []{ item(ICheck, L"AAC", L"", []{}); });
   ddRow(L"Bit Rate", std::to_wstring(p.rAudio) + L" Kb/s", x, y, w, []{ for (int k : kRAudio) item(E->p.rAudio == k ? ICheck : ISound, std::to_wstring(k) + L" Kb/s", L"", [k]{ mark(); E->p.rAudio = k; touch(); }); });
+  toggle(L"Normalize Audio Levels", x, y, w, p.norm, 5140, []{ mark(); E->p.norm = !E->p.norm; touch(); }); y += 36;   // like Resolve: measured over the whole render, then set to the target with peaks held under the ceiling
+  if (p.norm) { const int sd = std::clamp(p.normStd, 0, cut::kNormCount - 1); ddRow(L"Standard", cut::kNorms[sd].name, x, y, w, []{ for (int i = 0; i < cut::kNormCount; i++) { wchar_t d[40]; swprintf(d, 40, L"%.0f LUFS, %.0f dB peak", cut::kNorms[i].lufs, cut::kNorms[i].peak); item(E->p.normStd == i ? ICheck : ISound, cut::kNorms[i].name, i + 1 < cut::kNormCount ? d : L"your own numbers", [i]{ mark(); E->p.normStd = i; if (i + 1 < cut::kNormCount) { E->p.normLufs = cut::kNorms[i].lufs; E->p.normPeak = cut::kNorms[i].peak; } touch(); }); } });
+    insRow(L"Target Level", x, y, w, []{ return E->p.normLufs; }, [](float v) { E->p.normLufs = std::round(v * 2) / 2; E->p.normStd = cut::kNormCount - 1; }, -40, -5, .05f, fmt(L"%.1f LUFS"), cut::kNorms[std::clamp(p.normStd, 0, cut::kNormCount - 1)].lufs); y += 34;
+    insRow(L"Peak Ceiling", x, y, w, []{ return E->p.normPeak; }, [](float v) { E->p.normPeak = std::round(v * 10) / 10; E->p.normStd = cut::kNormCount - 1; }, -9, 0, .02f, fmt(L"%.1f dB"), cut::kNorms[std::clamp(p.normStd, 0, cut::kNormCount - 1)].peak); y += 34;
+    { Raw keep; wrap(L"The whole mix is measured as the sites do (BS.1770), then raised or lowered to the target. A limiter keeps peaks under the ceiling.", rc(x, y, w, 30), 10, 0x8A8A94, 500); } y += 36; }
   y += 8; { RF b = rc(x, y, w, 36); fill(b, in(b) ? 0xF0684E : Accent, 1, 5); { Raw keep; text(L"Add to Render Queue", b, 12, 0xFFFFFF, 700, 1); } hit(b, []{ addJob(); }); } y += 48;
   return y; }
 
 static float renderQueue(float x, float y, float w) {
   { Raw keep; text(L"Render Queue", rc(x, y, w, 22), 13, 0xE8E8EE, 700); } y += 32;
   if (rq.empty()) { Raw keep; wrap(L"No jobs yet. Pick your settings on the left, then Add to Render Queue.", rc(x, y, w, 40), 11, 0x8A8A94, 500); y += 50; }
-  for (size_t i = 0; i < rq.size(); i++) { auto j = rq[i]; RF r = rc(x, y, w, 70); fill(r, 0x1D1D22, 1, 5); edge(r, 0xFFFFFF, .06f, 5, 1); { Raw keep; text(L"Job " + std::to_wstring(i + 1), rc(x + 10, y + 6, 60, 18), 10, 0x8A8A94, 600); text(j->name, rc(x + 10, y + 22, w - 50, 18), 12, 0xFFFFFF, 600); text(j->what, rc(x + 10, y + 40, w - 20, 16), 10, 0x9A9AA2, 500); }
+  for (size_t i = 0; i < rq.size(); i++) { auto j = rq[i]; RF r = rc(x, y, w, 70); fill(r, 0x1D1D22, 1, 5); edge(r, 0xFFFFFF, .06f, 5, 1); { Raw keep; text(L"Job " + std::to_wstring(i + 1), rc(x + 10, y + 6, 60, 18), 10, 0x8A8A94, 600); text(j->name, rc(x + 10, y + 22, w - 50, 18), 12, 0xFFFFFF, 600); { std::wstring wt = j->what; if (j->state == 2 && j->lufs > -98) { wchar_t d[48]; swprintf(d, 48, L"  \x00B7  audio %.1f LUFS", double(j->lufs)); wt += d; } text(wt, rc(x + 10, y + 40, w - 20, 16), 10, 0x9A9AA2, 500); } }
     const int st = j->state; if (st == 1) { fill(rc(x + 10, y + 59, w - 20, 4), 0xFFFFFF, .1f, 2); fill(rc(x + 10, y + 59, (w - 20) * j->pct / 100.f, 4), Accent, 1, 2); poke(); }
     { Raw keep; const wchar_t* s = st == 0 ? L"Waiting" : st == 1 ? L"Rendering" : st == 2 ? L"Done" : st == 3 ? L"Failed" : L"Stopped"; text(st == 1 ? std::to_wstring(int(j->pct)) + L"%" : std::wstring(s), rc(x + w - 90, y + 6, 80, 18), 10, st == 2 ? 0x6BD68F : st == 3 ? 0xFF7B7F : 0xB4B4BC, 600, 2); }
     if (st != 1) { RF t = rc(x + w - 28, y + 24, 20, 20); if (in(t)) fill(t, 0x3A3A42, 1, 3); icon(ITrash, x + w - 25, y + 27, 14, Soft); hit(t, [i]{ if (i < rq.size() && rq[i]->state != 1) rq.erase(rq.begin() + i); }); hint(t, L"Remove this job"); }
