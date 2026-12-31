@@ -41,11 +41,17 @@ static std::wstring eventsFile(const std::wstring& clip) { WIN32_FILE_ATTRIBUTE_
 // Looks at the clip a few seconds at a time and lists what happens. Kept beside the clip's other scan, so asking again never watches twice.
 static bool see(const Work& w, std::vector<Event>& events, std::wstring& why) {
   const std::wstring cache = eventsFile(w.c->path); int done = 0;
-  { ask::J j; if (ask::parse(ask::narrow(readText(cache)), j)) { const ask::J *d = j.get("done"), *all = j.get("all"); if (d && d->kind == ask::J::Num) { done = int(d->n); readEvents(j.get("events"), events); if (all && all->b) return true; } } }
+  std::string of;   // which stills a half-done watch was using: it only carries on with the same ones
+  { ask::J j; if (ask::parse(ask::narrow(readText(cache)), j)) { const ask::J *d = j.get("done"), *all = j.get("all"); if (all && all->b) { readEvents(j.get("events"), events); return true; } if (d && d->kind == ask::J::Num) { const ask::J* o = j.get("of"); of = o && o->kind == ask::J::Str ? o->s : "?"; done = int(d->n); readEvents(j.get("events"), events); } } }
   set(Watching, 0, L"Finding the action"); const double secs = media::probe(w.c->path).secs; std::vector<std::pair<double, double>> parts;   // the quick scan finds the fights from sound, hits and movement; the AI only looks at those
-  if (secs > 40) { auto s = learn(w.c->path, w.c->game, true); for (int i = 0; i < 1800 && s->state < 2 && !stopping; i++) Sleep(100); if (s->state == 2) { for (auto& f : s->clip.found.fights) parts.push_back({std::max(0., f.from - 2.5), std::min(secs, f.to + 2.5)}); for (double t : s->clip.signs.kills) parts.push_back({std::max(0., t - 3), std::min(secs, t + 2)}); for (double t : s->clip.signs.deaths) parts.push_back({std::max(0., t - 2), std::min(secs, t + 1)}); }
+  if (secs > 40) { auto s = learn(w.c->path, w.c->game, true); for (int i = 0; i < 50 && s->state < 2 && !stopping; i++) Sleep(100);   // the full scan reads text in every frame and is slow on a long match: use it only if it's already done
+    if (s->state < 2) { media::Bank bank; bank.load(w.c->path, kLongest + 1, &stopping); if (const auto pc = bank.peek(w.c->path); pc && !pc->empty()) {   // otherwise the sound alone: gunfire and fights are the loud parts
+      std::vector<double> v; const size_t step = 12000 * 2; for (size_t i = 0; i < pc->size(); i += step) { double q = 0; const size_t e = std::min(pc->size(), i + step); for (size_t k = i; k < e; k++) q += double((*pc)[k]) * (*pc)[k]; v.push_back(std::sqrt(q / double(e - i))); }
+      std::vector<double> sorted = v; std::sort(sorted.begin(), sorted.end()); for (double q : {.72, .85, .93, .97}) { parts.clear(); const double line = sorted[std::min(sorted.size() - 1, size_t(sorted.size() * q))]; for (size_t i = 0; i < v.size(); i++) if (v[i] >= line && v[i] > 1e-3) parts.push_back({std::max(0., i * .25 - 3), std::min(secs, i * .25 + 2.5)}); double cover = 0, end = -1; for (auto& p : parts) { cover += std::max(0., p.second - std::max(p.first, end)); end = std::max(end, p.second); } if (cover < secs * .55) break; } } }   // loud enough to stand out, raised until it picks out the fights
+    else { for (auto& f : s->clip.found.fights) parts.push_back({std::max(0., f.from - 2.5), std::min(secs, f.to + 2.5)}); for (double t : s->clip.signs.kills) parts.push_back({std::max(0., t - 3), std::min(secs, t + 2)}); for (double t : s->clip.signs.deaths) parts.push_back({std::max(0., t - 2), std::min(secs, t + 1)}); }
     std::sort(parts.begin(), parts.end()); std::vector<std::pair<double, double>> m; for (auto& p : parts) if (!m.empty() && p.first <= m.back().second + 1) m.back().second = std::max(m.back().second, p.second); else m.push_back(p); parts = m; double tot = 0; for (auto& p : parts) tot += p.second - p.first; if (tot > secs * .7) parts.clear();
     logf("ai: the scan found %d action parts, %.0f s of %.0f s", int(parts.size()), tot, secs); }
+  { std::string now = std::to_string(parts.size()); for (auto& p : parts) now += "," + std::to_string(int(p.first)); if (done && of != now) { done = 0; events.clear(); } of = now; }
   auto inside = [&](double t) { if (parts.empty()) return true; for (auto& p : parts) if (t >= p.first && t <= p.second) return true; return false; };
   set(Watching, 0, L"Watching the action"); std::vector<std::pair<double, std::string>> frames; const double every = parts.empty() && secs > 150 ? 1. : .5;
   for (;;) { waitForGame(0); if (stopping) return false; frames.clear(); std::atomic<bool> stop{false}; const bool ok = media::stills(w.c->path, every, 640, stop, [&](double t, const std::vector<uint8_t>& jpg) { if (inside(t)) frames.push_back({t, base64(jpg)}); if (stopping || engine::inGame()) stop = true; }); if (stopping) return false; if (stop) continue; if (!ok || frames.empty()) { why = L"This clip can't be read."; return false; } break; }
@@ -56,7 +62,7 @@ static bool see(const Work& w, std::vector<Event>& events, std::wstring& why) {
   for (int k = done; k < chunks; k++) { const int pc = k * 100 / chunks; set(Watching, pc, L"Watching the action"); std::string content = "[{\"type\":\"text\",\"text\":" + ask::quote(look) + "}";
     for (size_t i = size_t(k) * 12; i < frames.size() && i < size_t(k + 1) * 12; i++) { char t[40]; snprintf(t, 40, "t=%.1fs", frames[i].first); content += std::string(",{\"type\":\"text\",\"text\":\"") + t + "\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64," + frames[i].second + "\"}}"; }
     content += "]"; std::string answer; bool read = false; for (int tries = 0; tries < 2 && !read; tries++) { if (!model("[{\"role\":\"user\",\"content\":" + content + "}]", schema, .2, pc, answer, why)) return false; ask::J j; if ((read = ask::parse(answer, j))) readEvents(j.get("events"), events); }
-    writeText(cache, ask::wide("{\"done\":" + std::to_string(k + 1) + ",\"all\":" + (k + 1 == chunks ? "true" : "false") + ",\"events\":" + eventsJson(events) + "}")); }
+    writeText(cache, ask::wide("{\"of\":" + ask::quote(of) + ",\"done\":" + std::to_string(k + 1) + ",\"all\":" + (k + 1 == chunks ? "true" : "false") + ",\"events\":" + eventsJson(events) + "}")); }
   logf("ai: watched %d stills in %.0f s, %d events", int(frames.size()), (now100() - t0) / 1e7, int(events.size())); return true; }
 
 static std::string loudness(const std::wstring& file) {     // every quarter second, 1 is the loudest
@@ -86,7 +92,7 @@ static std::wstring run(Work& w) {
   if (!w.have) w.now = base, w.fresh = true;
   if (!w.request.empty()) logf("ai: asked \"%ls\"", w.request.c_str());
   std::vector<Event> events; std::wstring why; if (!see(w, events, why)) return why;
-  std::vector<double> kills, deaths; { auto s = learn(w.c->path, w.c->game, true); for (int i = 0; i < 600 && s->state < 2 && !stopping; i++) Sleep(100); if (s->state == 2) kills = s->clip.signs.kills, deaths = s->clip.signs.deaths; }
+  std::vector<double> kills, deaths; { auto s = learn(w.c->path, w.c->game, true); if (s->state == 2) kills = s->clip.signs.kills, deaths = s->clip.signs.deaths; }   // only if the slow scan is already done
   std::vector<craft::Moment> seen; for (auto& e : events) seen.push_back({e.t, e.kind, e.note, false}); const auto moments = craft::merge(kills, deaths, seen, pb.secs);
   logf("ai: %d kills from the feed, %d moments:\n%s", int(kills.size()), int(moments.size()), craft::list(moments).c_str());
   set(Thinking, 100, w.request.empty() ? L"Planning the edit" : L"Making your change");
