@@ -81,7 +81,7 @@ static bool openProcess(Com<IAudioClient>& ac, DWORD pid, int mode) {
 }
 static DWORD voiceApp() {                                 // the voice chat app's main process, found by name
   HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if (s == INVALID_HANDLE_VALUE) return 0; PROCESSENTRY32W e = {sizeof e}; std::map<DWORD, DWORD> v;
-  static const wchar_t* n[] = {L"Discord.exe", L"DiscordPTB.exe", L"DiscordCanary.exe", L"ts3client_win64.exe", L"TeamSpeak.exe"}; for (BOOL k = Process32FirstW(s, &e); k; k = Process32NextW(s, &e)) for (auto x : n) if (!lstrcmpiW(x, e.szExeFile)) v[e.th32ProcessID] = e.th32ParentProcessID;
+  static const wchar_t* n[] = {L"Discord.exe", L"DiscordPTB.exe", L"DiscordCanary.exe", L"Ember.exe", L"ts3client_win64.exe", L"TeamSpeak.exe"}; for (BOOL k = Process32FirstW(s, &e); k; k = Process32NextW(s, &e)) for (auto x : n) if (!lstrcmpiW(x, e.szExeFile)) v[e.th32ProcessID] = e.th32ParentProcessID;
   CloseHandle(s); for (auto& x : v) if (!v.count(x.second)) return x.first; return 0;
 }
 // ---------- moments: each one claims its own stretch of time. Close ones share a clip, far ones never push each other out ----------
@@ -142,9 +142,9 @@ static void audioThread(Audio* a, bool mic) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); std::wstring id; std::vector<int16_t> got; const bool testIn = !mic && getenv("NABBED_PCM");
   while (!quit) {
     if (!listening() || (mic && !micWanted())) { if (a->cap && !recBusy) a->reset(0); Sleep(200); continue; } const int room = keepSecs() + 30;
-    Com<IAudioClient> ac; Com<IMMDeviceEnumerator> en; Com<IMMDevice> d; bool ok = false; HRESULT why = E_FAIL; DWORD leftOut = 0;
+    Com<IAudioClient> ac; Com<IMMDeviceEnumerator> en; Com<IMMDevice> d; bool ok = false; HRESULT why = E_FAIL; DWORD leftOut = 0, seenVoice = 0;
     if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en))) { const std::wstring want = mic ? pickedMic() : L""; if (mic) { if (want.empty() || FAILED(en->GetDevice(want.c_str(), &d)) || !d) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); } else { id = chooseOut(id); if (testIn) en->GetDefaultAudioEndpoint(eCapture, eConsole, &d); else if (!id.empty()) en->GetDevice(id.c_str(), &d); }
-      if (!mic && !testIn && !cfg.voiceClips && (leftOut = voiceApp()) && openProcess(ac, leftOut, 1)) ok = true;   // everything you hear except the voice chat app
+      if (!mic && !testIn && !cfg.voiceClips && (leftOut = seenVoice = voiceApp()) && openProcess(ac, leftOut, 1)) ok = true;   // everything you hear except the voice chat app
       else if (leftOut = 0, d && SUCCEEDED(why = d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&ac))) ok = SUCCEEDED(why = ac->Initialize(AUDCLNT_SHAREMODE_SHARED, (mic || testIn ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK) | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 10000000, 0, &kFmt, nullptr)); }
     Com<IAudioCaptureClient> cc; if (!ok || FAILED(ac->GetService(__uuidof(IAudioCaptureClient), (void**)&cc)) || FAILED(ac->Start())) { logf("%s unavailable: %08lx, device found: %d", mic ? "microphone" : "sound", why, d.p != nullptr); Sleep(3000); continue; }
     if (a->cap < room * 48000ll) a->reset(room); HRESULT hr = S_OK; const std::wstring mine = mic ? pickedMic() : L""; React re; int lost = 0; int64_t look = now100(); std::wstring chosen = picked(); logf("%s: %ls%s", mic ? "microphone on" : "recording sound from", mic ? L"" : soundName().c_str(), leftOut ? " without voice chat" : "");
@@ -153,7 +153,7 @@ static void audioThread(Audio* a, bool mic) {
       while (SUCCEEDED(hr = cc->GetNextPacketSize(&n)) && n) { BYTE* p; DWORD fl; if (FAILED(hr = cc->GetBuffer(&p, &n, &fl, nullptr, nullptr))) break; if (fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) lost++; size_t at = got.size(); got.resize(at + n * 2); if (!(fl & AUDCLNT_BUFFERFLAGS_SILENT)) memcpy(&got[at], p, n * 4); cc->ReleaseBuffer(n); }
       if (!got.empty()) { int k = int(got.size() / 2); a->put(now100(), got.data(), k); if (mic && cfg.autoMe && re.feed(got.data(), k, cfg.picky)) reacted(L"You got loud"); if (!mic && cfg.autoGame && re.feed(got.data(), k, cfg.picky)) reacted(L"Loud moment"); if (!mic) loud.hear(got.data(), k, now100()); }
       if (a->cap < (keepSecs() + 20) * 48000ll || (mic && mine != pickedMic())) break;   // longer clips were asked for, or another microphone
-      if (!mic && now100() - look > 20000000) { look = now100(); std::wstring want = chooseOut(id); if (want != id || chosen != picked()) break; if (!cfg.voiceClips != (leftOut != 0) || (leftOut && voiceApp() != leftOut)) break; }          // headset switched, or a different source picked
+      if (!mic && now100() - look > 20000000) { look = now100(); std::wstring want = chooseOut(id); if (want != id || chosen != picked()) break; if (cfg.voiceClips ? leftOut != 0 : voiceApp() != seenVoice) break; }          // headset switched, or a different source picked
     }
     ac->Stop(); logf("%s stopped, %d gaps, %d dropouts", mic ? "microphone" : "sound", a->gaps, lost);
   }
