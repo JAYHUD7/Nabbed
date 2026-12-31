@@ -183,6 +183,7 @@ static void drawKeys(float W, float H) { if (!E->keys) return; hits.clear(); gra
 #include "edresolve.h"
 #include "edcolor.h"
 #include "edkeys.h"
+#include "edinspect.h"
 static void drawEditor(float W, float H) {
   heard(); rhits.clear(); shuttleTick();
   grabs.clear(); if (full) { Raw keep; hits.clear(); fill(rc(0, 0, W, H), 0x000000); RF r = rc(-24, -14, W + 48, H + 28); drawCanvas(r); grabs.clear(); hit(rc(0, 0, W, H), []{ E->reel->play(!E->reel->playing()); }); if (awake() || !E->reel->playing()) { press(IWindow, L"", L"Exit full screen  (F)", W - 54, 14, 38, 1, []{ setFull(false); }); const double t = E->p.total(), T = E->reel->pos(); RF z = rc(40, H - 46, W - 80, 24); fill(rc(40, H - 36, W - 80, 4), 0xFFFFFF, .25f, 2); sweep(rc(40, H - 36, std::max(4.f, float((W - 80) * T / std::max(.1, t))), 4), Hot, 1, Amber, 1, 2, false); grab(z, [W, t](int ph) { if (ph < 2) E->reel->seek(std::clamp((mouse.x - 40) / (W - 80), 0.f, 1.f) * t); }); } moving = true; return; }

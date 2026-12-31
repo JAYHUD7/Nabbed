@@ -5,7 +5,7 @@ static const wchar_t* const kTintNames[] = {L"Default", L"Orange", L"Apricot", L
 enum { Accent = 0xE5573D, Panel = 0x28282E, PanelDark = 0x1E1E22, Seam = 0x101013, Soft = 0xB4B4BA, Mute = 0x7C7C84 };
 static std::wstring tcode(double t) { const long long f = std::max(0LL, (long long)std::floor(t * 60 + .5)); wchar_t b[32]; swprintf(b, 32, L"%02lld:%02lld:%02lld:%02lld", 1 + f / 216000, f / 3600 % 60, f / 60 % 60, f % 60); return b; }   // hours start at 01, like a broadcast timeline
 struct RHit { RF r; std::function<void()> f; }; static std::vector<RHit> rhits; static std::set<int> locks; static bool posLock = false;
-static void rhit(RF r, std::function<void()> f) { rhits.push_back({r, std::move(f)}); }
+static void rhit(RF r, std::function<void()> f) { if (paneOn) { r.top = std::max(r.top, paneClip.top); r.bottom = std::min(r.bottom, paneClip.bottom); if (r.bottom <= r.top) return; } rhits.push_back({r, std::move(f)}); }
 static bool editorKey(UINT k);
 static void editorRight() { if (!E || job || !finished.empty() || E->picking) return; for (size_t i = rhits.size(); i-- > 0;) if (in(rhits[i].r)) { menu.clear(); menuAt = mouse; rhits[i].f(); poke(); return; } }
 static void sep() { if (!menu.empty() && menu.back().ic >= 0) menu.push_back({-1, L"", []{}}); }
