@@ -19,10 +19,14 @@ jobs:
           g++ -std=c++17 -O2 -fsanitize=address,undefined tests/tracks.cpp -o tracks && ./tracks
       - name: Build
         run: NABBED_REPO="$GITHUB_REPOSITORY" bash b.sh
+      - name: Build Nabbed Studio
+        run: NABBED_REPO="$GITHUB_REPOSITORY" O=obj-studio EXTRA=-DNABBED_STUDIO OUTN=NabbedStudio.exe bash b.sh
       - uses: actions/upload-artifact@v5
         with:
           name: Nabbed
-          path: out/Nabbed.exe
+          path: |
+            out/Nabbed.exe
+            out/NabbedStudio.exe
   # Actions > Build > Run workflow makes a draft release for the version in version.h.
   # Nothing is public, and no tag exists, until someone publishes the draft.
   release:
@@ -42,6 +46,6 @@ jobs:
       - name: Make the draft release
         run: |
           V=$(sed -n 's/.*NABBED_VERSION "\(.*\)".*/\1/p' version.h)
-          gh release create "v$V" out/Nabbed.exe --draft --target "$GITHUB_SHA" --title "Nabbed $V" --notes-file RELEASE_NOTES.md
+          gh release create "v$V" out/Nabbed.exe out/NabbedStudio.exe --draft --target "$GITHUB_SHA" --title "Nabbed $V" --notes-file RELEASE_NOTES.md
         env:
           GH_TOKEN: ${{ github.token }}
