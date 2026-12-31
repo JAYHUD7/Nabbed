@@ -103,9 +103,10 @@ namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Sna
 namespace library { void open(); void refresh(); extern HWND wnd; void hotkeys(); extern bool keyOk[kKeys], armed; bool busy(); void frame(); void moved(const std::wstring& from, const std::wstring& to); extern std::atomic<int> taps; extern std::atomic<bool> relocating; }
 #ifdef NABBED_DEVBUILD
 namespace library { int script(const wchar_t* file); }
-namespace media { void restReaders(); void sample(const std::wstring& file, int kind, double secs, int W, int H, int fps); bool rawStream(const std::wstring& in, const std::wstring& out); void first(const std::wstring& file); }
+namespace media { void sample(const std::wstring& file, int kind, double secs, int W, int H, int fps); bool rawStream(const std::wstring& in, const std::wstring& out); void first(const std::wstring& file); }
 #endif
 namespace media {
+void restReaders();   // lets go of the graphics device the players share, when the window closes
 bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool shotThumb(const std::wstring& png, const std::wstring& jpg, int W, int H); bool trim(const std::wstring& in, const std::wstring& out, double from, double to, std::atomic<int>* percent, std::atomic<bool>* stop); bool gif(const std::wstring& in, const std::wstring& out, double from, double to, int W, std::atomic<int>* percent, std::atomic<bool>* stop = nullptr); bool canPlay(int codec); bool canRecordAv1();
 struct Player { Player(const std::wstring& file, int boxW, int boxH, bool sound); ~Player(); bool latest(std::vector<uint8_t>& px, int& w, int& h, uint64_t& seq); double pos(); void pause(bool); bool paused(); void seek(double); void range(double from, double to); void pace(double speed, double volume); std::atomic<double> dur{0}; std::atomic<bool> failed{false}; struct I; I* i; };
 bool shrink(const std::wstring& in, const std::wstring& out, double secs, int64_t maxBytes);
