@@ -49,6 +49,7 @@ static void pasteAttributes() { if (clipboard.empty() || E->p.parts.empty()) { s
 
 static bool resolveKey(UINT k, bool ctl, bool shf, bool alt) {   // true when the key was one of these
   const double T = E->reel->pos();
+  if (E->tab == 4 && ctl && !alt && (k == 'C' || k == 'V')) { const int h = here(); if (!gradable(h)) return true; if (k == 'C') { copiedC = E->p.parts[h].color; copiedN = E->p.parts[h].nodes; copied = true; say(L"Grade copied. Ctrl+V pastes it on another clip"); } else if (copied) { mark(); E->p.parts[h].color = copiedC; E->p.parts[h].nodes = copiedN; colNode = 0; touch(); say(L"Grade pasted"); } return true; }   // the Color page copies grades, not clips
   if (k == 'J' && !ctl) { keyJ(); return true; } if (k == 'L' && !ctl) { keyL(); return true; } if (k == 'K' && !ctl) { E->shut = 0; E->reel->play(false); return true; }
   if (k == VK_SPACE) { if (E->shut) { E->shut = 0; return true; } return false; }
   if (k == VK_UP || k == VK_DOWN) { if (shf) { auto m = E->p.marks; std::sort(m.begin(), m.end()); jump(m, k == VK_UP); } else jump(editStops(), k == VK_UP); return true; }
