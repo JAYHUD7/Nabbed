@@ -79,6 +79,11 @@ static std::wstring facts(const Clip& c) { const std::wstring w = tagOf(c); retu
 static int dayOf(SYSTEMTIME s) { s.wHour = s.wMinute = s.wSecond = s.wMilliseconds = 0; FILETIME f; SystemTimeToFileTime(&s, &f); return int((uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 864000000000ull); }
 static std::wstring derived(const Clip& c, const std::wstring& tail) {   // a free name next to a clip for something made from it
   std::wstring b = c.path.substr(0, c.path.rfind(L'.')), f; if (c.kind == store::Auto) b.erase(b.size() - 5); else if (c.kind != store::Plain && c.kind != store::Shot) b.erase(b.size() - tailOf(c).size()); const size_t d = tail.rfind(L'.'); for (int n = 1; n < 400; n++) { f = b + tail.substr(0, d) + (n > 1 ? L" " + std::to_wstring(n) : L"") + tail.substr(d); if (!PathFileExistsW(f.c_str())) break; } return f; }
+#ifdef NABBED_STUDIO
+static const bool studioApp = true;
+#else
+static const bool studioApp = false;
+#endif
 static void poke() { if (wnd) InvalidateRect(wnd, nullptr, FALSE); } static void say(const std::wstring& s) { note = s; noteAt = GetTickCount(); poke(); }
 
 // ---------- clips on disk ----------
@@ -287,7 +292,7 @@ void open() {
   if (wnd) { if (IsIconic(wnd)) ShowWindow(wnd, SW_RESTORE); SetForegroundWindow(wnd); return; } static bool reg = false; if (!reg) { WNDCLASSEXW c = {sizeof c}; c.lpfnWndProc = proc; c.hInstance = hInst; c.lpszClassName = L"NabbedLibrary"; c.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1)); c.hCursor = LoadCursorW(nullptr, IDC_ARROW); RegisterClassExW(&c); reg = true; }
   D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2); DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&dw); CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), (void**)&wic); if (!d2 || !dw || !wic) return;
   Com<IDWriteFontCollection> fc; dw->GetSystemFontCollection(&fc); auto has = [&](const wchar_t* f) { UINT32 i; BOOL e = FALSE; return fc && SUCCEEDED(fc->FindFamilyName(f, &i, &e)) && e; }; for (auto* f : {L"Segoe UI Variable Text", L"Segoe UI", L"Open Sans"}) if (has(f)) { face = head = f; break; } if (has(L"Segoe UI Variable Display")) head = L"Segoe UI Variable Display";
-  HDC dc = GetDC(nullptr); dpi = GetDeviceCaps(dc, LOGPIXELSX) / 96.f; ReleaseDC(nullptr, dc); RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); if (offscreen()) dpi = 1; int W = std::min<int>(int(1380 * dpi), wa.right - wa.left - 40), H = std::min<int>(int(880 * dpi), wa.bottom - wa.top - 40); page = 0; shelf = Home; query.clear(); folder.clear(); const bool dev = getenv("NABBED_TEST") || getenv("NABBED_DEV"); welcome = dev && !getenv("NABBED_WELCOME") ? 0 : !setup::installed() && !cfg.portable ? 1 : !cfg.welcomed ? 2 : 0; if (welcome) an[60 + welcome] = 0;
+  HDC dc = GetDC(nullptr); dpi = GetDeviceCaps(dc, LOGPIXELSX) / 96.f; ReleaseDC(nullptr, dc); RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); if (offscreen()) dpi = 1; int W = std::min<int>(int(1380 * dpi), wa.right - wa.left - 40), H = std::min<int>(int(880 * dpi), wa.bottom - wa.top - 40); page = 0; shelf = Home; query.clear(); folder.clear(); const bool dev = getenv("NABBED_TEST") || getenv("NABBED_DEV"); welcome = studioApp || (dev && !getenv("NABBED_WELCOME")) ? 0 : !setup::installed() && !cfg.portable ? 1 : !cfg.welcomed ? 2 : 0;   // Studio comes with Nabbed, which already did setup if (welcome) an[60 + welcome] = 0;
   wnd = CreateWindowExW(0, L"NabbedLibrary", kAppTitle, DWORD(offscreen() ? WS_POPUP : WS_OVERLAPPEDWINDOW), (wa.left + wa.right - W) / 2, (wa.top + wa.bottom - H) / 2, W, H, nullptr, nullptr, hInst, nullptr); full = false; DragAcceptFiles(wnd, TRUE); setTheme(cfg.theme); scroll = target = 0; refresh(); if (!offscreen()) { ShowWindow(wnd, SW_SHOW); SetForegroundWindow(wnd); } SetTimer(wnd, 1, 1000, nullptr);
 }
 #ifdef NABBED_DEVBUILD
