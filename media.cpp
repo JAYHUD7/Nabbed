@@ -1,6 +1,10 @@
 #include "nabbed.h"
 #include "compose.h"
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
 #include <initguid.h>
 #include <d3d11_4.h>
 #include <mfapi.h>
@@ -16,7 +20,7 @@ static std::mutex sharedM; static Com<ID3D11Device> sharedDev; static Com<IMFDXG
 void restReaders() { std::lock_guard<std::mutex> l(sharedM); sharedDev.reset(); sharedMgr.reset(); }
 // A reader that hands back small BGRA frames, decoded on the graphics card when it can be.
 struct Reader {
-  Com<IMFSourceReader> r; int w = 0, h = 0, stride = 0; bool nv = false; Com<IMFDXGIDeviceManager> mgr; Com<ID3D11Device> dev; bool live = false;   // live: playing on screen, so it shares one device and starts sooner
+  Com<IMFSourceReader> r; int w = 0, h = 0, stride = 0; bool nv = false; Com<IMFDXGIDeviceManager> mgr; Com<ID3D11Device> dev; bool live = false, given = false, broke = false;   // given: dev and mgr were handed in, the export canvas's own, so decoded pictures can be drawn where they are   // live: playing on screen, so it shares one device and starts sooner
   bool open(const wchar_t* file, const Bytes* mem, int W, int H, bool gpu) {
     Com<IMFAttributes> a; MFCreateAttributes(&a, 4); a->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1);
     if (gpu && card()) { a->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, mgr); a->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1); }
@@ -27,12 +31,19 @@ struct Reader {
     if (FAILED(hr) && W) { t->DeleteItem(MF_MT_FRAME_SIZE); hr = r->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t); } if (FAILED(hr)) { t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12); hr = r->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t); nv = SUCCEEDED(hr); } if (FAILED(hr)) { logf("reader type %08lx", hr); return false; } return size();
   }
   bool card() {                                              // a graphics device for decoding, kept ready between clips while the window is open
+    if (given) return dev && mgr;
     std::unique_lock<std::mutex> l(sharedM, std::defer_lock); if (live) { l.lock(); if (sharedDev && SUCCEEDED(sharedDev->GetDeviceRemovedReason())) { dev.p = sharedDev.p; dev->AddRef(); mgr.p = sharedMgr.p; mgr->AddRef(); return true; } }
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, nullptr))) return false; Com<ID3D11Multithread> m; Com<ID3D11DeviceContext> c; dev->GetImmediateContext(&c); if (SUCCEEDED(c.as(m))) m->SetMultithreadProtected(TRUE); UINT t; MFCreateDXGIDeviceManager(&t, &mgr); mgr->ResetDevice(dev, t);
     if (live) { sharedDev.reset(); sharedMgr.reset(); sharedDev.p = dev.p; dev->AddRef(); sharedMgr.p = mgr.p; mgr->AddRef(); } return true; }
   bool size() { Com<IMFMediaType> c; if (FAILED(r->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &c))) return false; UINT32 x = 0, y = 0, s = 0; MFGetAttributeSize(c, MF_MT_FRAME_SIZE, &x, &y); w = x; h = y; stride = w * 4; if (SUCCEEDED(c->GetUINT32(MF_MT_DEFAULT_STRIDE, &s)) && s) stride = INT32(s); return w > 0; }
   void seek(int64_t t) { PROPVARIANT v; PropVariantInit(&v); v.vt = VT_I8; v.hVal.QuadPart = t; r->SetCurrentPosition(GUID_NULL, v); }
   static void solid(std::vector<uint8_t>& px) { uint32_t* q = reinterpret_cast<uint32_t*>(px.data()); const size_t n = px.size() / 4; for (size_t i = 0; i < n; i++) q[i] |= 0xFF000000u; }   // the decoder leaves the alpha byte undefined: colour effects on the card read it, so make it solid
+  bool nextTex(int64_t& t, Com<ID3D11Texture2D>& out, int64_t from = INT64_MIN) {   // the picture as a texture of its own on the graphics card, never copied to memory
+    for (int i = 0; i < 200; i++) { DWORD fl = 0; LONGLONG ts = 0; Com<IMFSample> s; if (FAILED(r->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &fl, &ts, &s))) return false; if (fl & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) size(); if (fl & MF_SOURCE_READERF_ENDOFSTREAM) return false; if (!s) continue; if (ts < from) { i--; continue; } t = ts;
+      Com<IMFMediaBuffer> b; Com<IMFDXGIBuffer> db; Com<ID3D11Texture2D> src; UINT sub = 0; if (FAILED(s->GetBufferByIndex(0, &b)) || FAILED(b.as(db)) || FAILED(db->GetResource(__uuidof(ID3D11Texture2D), (void**)&src.p)) || FAILED(db->GetSubresourceIndex(&sub))) { broke = true; return false; }
+      D3D11_TEXTURE2D_DESC d; src->GetDesc(&d); if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM && d.Format != DXGI_FORMAT_B8G8R8X8_UNORM) { broke = true; return false; } d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = 0; d.CPUAccessFlags = 0; d.Usage = D3D11_USAGE_DEFAULT; d.SampleDesc.Count = 1; d.SampleDesc.Quality = 0;
+      Com<ID3D11Texture2D> mine; Com<ID3D11DeviceContext> c; if (FAILED(dev->CreateTexture2D(&d, nullptr, &mine))) { broke = true; return false; } dev->GetImmediateContext(&c); const D3D11_BOX box = {0, 0, 0, UINT(w), UINT(h), 1}; c->CopySubresourceRegion(mine, 0, 0, 0, 0, src, sub, &box); out = mine; return true; }
+    return false; }
   bool next(int64_t& t, std::vector<uint8_t>& out, int64_t from = INT64_MIN) {   // out: top-down, tightly packed. Pictures before from are decoded but never copied off the card, which is what makes seeking quick
     for (int i = 0; i < 200; i++) { DWORD fl = 0; LONGLONG ts = 0; Com<IMFSample> s; if (FAILED(r->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &fl, &ts, &s))) return false; if (fl & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) size(); if (fl & MF_SOURCE_READERF_ENDOFSTREAM) return false; if (!s) continue; if (ts < from) { i--; continue; } t = ts;
       Com<IMFMediaBuffer> b; s->GetBufferByIndex(0, &b); Com<IMF2DBuffer> b2; BYTE* d; LONG p; out.resize(size_t(w) * h * 4);
