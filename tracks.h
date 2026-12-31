@@ -31,9 +31,10 @@ struct Speed {
   float at(double clip) const { return std::max(.05f, c.at(clip)); }
 };
 
+struct Win { int shape = 0; bool inv = false; float x = .5f, y = .5f, w = .5f, h = .5f, soft = .3f, rot = 0; bool operator==(const Win& o) const { return shape == o.shape && inv == o.inv && x == o.x && y == o.y && w == o.w && h == o.h && soft == o.soft && rot == o.rot; } };   // a power window: 0 none, 1 circle, 2 rectangle. x y: middle, w h: size, all parts of the frame
 struct Color {                                             // plain colour fixes on top of the look (tone). 0 means unchanged
   float exposure = 0, contrast = 0, saturation = 0, temperature = 0, tint = 0, highlights = 0, shadows = 0, vignette = 0;
-  float lift[4] = {}, gamma[4] = {}, gain[4] = {}, offset[4] = {}; std::vector<float> curve[4]; float mix[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};   // mix: the RGB mixer, each output channel out of red, green, blue. wheels: red, green, blue, then all three. curves: all, red, green, blue as x y pairs between 0 and 1
+  float lift[4] = {}, gamma[4] = {}, gain[4] = {}, offset[4] = {}; std::vector<float> curve[4]; float mix[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; Win win;   // mix: the RGB mixer, each output channel out of red, green, blue. wheels: red, green, blue, then all three. curves: all, red, green, blue as x y pairs between 0 and 1
   bool primaries() const { for (int i = 0; i < 4; i++) if (lift[i] || gamma[i] || gain[i] || offset[i] || !curve[i].empty()) return true; return false; }
   bool mixed() const { for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) if (std::fabs(mix[r][k] - (r == k ? 1.f : 0.f)) > 1e-5f) return true; return false; }
   bool plain() const { return !mixed() && !exposure && !contrast && !saturation && !temperature && !tint && !highlights && !shadows && !vignette && !primaries(); }
