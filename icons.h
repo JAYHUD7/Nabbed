@@ -1,6 +1,6 @@
 // Icons from Lucide (lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors. Turned into plain curves on a 24 by 24 grid.
 #pragma once
-enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, IFind, ISort, IMore, IImage, IDrop, IShare };
+enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, IFind, ISort, IMore, IImage, IDrop, IShare, ISelect, ITrimTool, IInsert, IOverwrite, IReplace, IMagnet, ILink, ILock, IUnlock, IFlag, IMarker, IEye, IMinus, IAutoSel, IFit, IPool, IMixer, IWheel, IDetail };
 static const char* const kIcons[] = {
   "M12 19L5 12L12 5M19 12L5 12",   // arrow-left
   "M8 3L5 3C4.65 3 4.3 3.09 4 3.27C3.7 3.44 3.44 3.7 3.27 4C3.09 4.3 3 4.65 3 5L3 8M21 8L21 5C21 4.65 20.91 4.3 20.73 4C20.56 3.7 20.3 3.44 20 3.27C19.7 3.09 19.35 3 19 3L16 3M3 16L3 19C3 19.35 3.09 19.7 3.27 20C3.44 20.3 3.7 20.56 4 20.73C4.3 20.91 4.65 21 5 21L8 21M16 21L19 21C19.35 21 19.7 20.91 20 20.73C20.3 20.56 20.56 20.3 20.73 20C20.91 19.7 21 19.35 21 19L21 16",   // maximize
@@ -42,4 +42,23 @@ static const char* const kIcons[] = {
   "M5 3L19 3C20.1 3 21 3.9 21 5L21 19C21 20.1 20.1 21 19 21L5 21C3.9 21 3 20.1 3 19L3 5C3 3.9 3.9 3 5 3ZM7 9C7 10.1 7.9 11 9 11C10.1 11 11 10.1 11 9C11 7.9 10.1 7 9 7C7.9 7 7 7.9 7 9M21 15L17.91 11.91C17.13 11.13 15.87 11.13 15.09 11.91L6 21",   // image
   "M12 22C15.87 22 19 18.87 19 15C19 13 18 11.1 16 9.5C14 7.9 12.5 5.5 12 3C11.5 5.5 10 7.9 8 9.5C6 11.1 5 13 5 15C5 18.87 8.13 22 12 22Z",   // droplet
   "M22 2L11 13M22 2L15 22L11 13L2 9L22 2",   // paper plane
+  "M5 3L5 19L9.5 14.5L12.5 21L15 20L12 13.5L18 13.5Z",   // ISelect
+  "M10 4L10 20M14 4L14 20M6 9L3 12L6 15M18 9L21 12L18 15M3 12L7 12M17 12L21 12",   // ITrimTool
+  "M3 17L9 17M15 17L21 17M3 21L21 21M12 3L12 14M9 11L12 14L15 11",   // IInsert
+  "M12 3L12 12M8.5 8.5L12 12L15.5 8.5M3 15L21 15L21 20L3 20Z",   // IOverwrite
+  "M4 9L20 9M16 5L20 9L16 13M20 15L4 15M8 11L4 15L8 19",   // IReplace
+  "M6 3L6 12C6 15.3 8.7 18 12 18C15.3 18 18 15.3 18 12L18 3L14 3L14 12C14 13.1 13.1 14 12 14C10.9 14 10 13.1 10 12L10 3ZM6 7L10 7M14 7L18 7",   // IMagnet
+  "M9 17L7 17C4.2 17 2 14.8 2 12C2 9.2 4.2 7 7 7L9 7M15 7L17 7C19.8 7 22 9.2 22 12C22 14.8 19.8 17 17 17L15 17M8 12L16 12",   // ILink
+  "M5 11L19 11L19 21L5 21ZM8 11L8 7C8 4.8 9.8 3 12 3C14.2 3 16 4.8 16 7L16 11",   // ILock
+  "M5 11L19 11L19 21L5 21ZM8 11L8 7C8 4.8 9.8 3 12 3C13.6 3 15 4 15.7 5.4",   // IUnlock
+  "M4 22L4 3M4 4L18 4L15 8.5L18 13L4 13",   // IFlag
+  "M6 3L18 3L18 14L12 20L6 14Z",   // IMarker
+  "M2 12C2 12 5.5 5 12 5C18.5 5 22 12 22 12C22 12 18.5 19 12 19C5.5 19 2 12 2 12ZM15 12C15 13.66 13.66 15 12 15C10.34 15 9 13.66 9 12C9 10.34 10.34 9 12 9C13.66 9 15 10.34 15 12Z",   // IEye
+  "M5 12L19 12",   // IMinus
+  "M4 4L20 4L20 20L4 20ZM10 8L16 12L10 16Z",   // IAutoSel
+  "M3 12L21 12M3 7L3 17M21 7L21 17M8 9L5 12L8 15M16 9L19 12L16 15",   // IFit
+  "M3 5L21 5L21 19L3 19ZM3 10L21 10M9 10L9 19",   // IPool
+  "M6 4L6 20M12 4L12 20M18 4L18 20M4 14L8 14M10 8L14 8M16 16L20 16",   // IMixer
+  "M21 12C21 16.97 16.97 21 12 21C7.03 21 3 16.97 3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12ZM12 3L12 21M3 12L21 12",   // IWheel
+  "M3 12L21 12M12 6L12 18M8 9L5 12L8 15M16 9L19 12L16 15",   // IDetail
 };
