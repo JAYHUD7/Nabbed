@@ -53,6 +53,7 @@ struct Settings {
   std::map<std::string, int> tails;                              // by game id: seconds to keep rolling after a moment, instead of tail
   std::wstring sound;                                  // output to record; empty = choose automatically
   std::wstring ignore;                                 // extra exe names, comma separated
+  std::wstring cam; int camW = 1920, camH = 1080, camFps = 30;   // webcam: empty = off. Its picture size and speed
 };
 extern Settings cfg; enum { kSave = 1, kReplay, kRecord, kShot, kKeys };
 void loadSettings(); void saveSettings();
@@ -73,7 +74,9 @@ void setName(const std::string& game, const std::wstring& name);   // your name 
 std::wstring nameIn(int game);                             // by kGames index, -1 for any other game
 void setOwn(const std::string& game, const std::wstring& words);   // words to watch for in just this game
 void setTail(const std::string& game, int secs);           // 0: the usual Keep rolling after
-bool inGame();                                             // a game is on, not just the desktop
+bool inGame();
+int camState();                                            // webcam: 0 off, 1 on, 2 in use by another app, 3 not found, 4 failed
+std::vector<std::pair<std::wstring, std::wstring>> cameras();   // name and id of each camera, without opening any                                             // a game is on, not just the desktop
 struct Snap { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; int codec = 0; std::vector<int16_t> pcm, own, voice; std::wstring game; };
 void start(); void stop();
 extern std::atomic<bool> paused, active, software, guarded, adminGame;   // guarded: the game has anti-cheat, so nothing is drawn on screen

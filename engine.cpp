@@ -7,6 +7,7 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
+#include <mfreadwrite.h>
 #include <mftransform.h>
 #include <codecapi.h>
 #include <audioclient.h>
@@ -196,6 +197,7 @@ static bool runsAsAdmin(HWND w) {
 #include "record.h"
 // ---------- encoder: the graphics card's own video block, with Windows' software one as a last resort ----------
 struct Encoder {
+  void (*sink)(Pkt) = nullptr;             // where finished pictures go; nothing set means the game's ring
   LUID luid = {}; bool onCard = false;   // the graphics card that shows the screen: with two (say a built-in Radeon and an NVIDIA card), use the encoder on this one
   Com<IMFTransform> t; Com<IMFMediaEventGenerator> ev; Com<ICodecAPI> api; bool async = false, hw = false; int codec = 0; DWORD in = 0, out = 0; int w, h, fps, need = 0; int64_t lastKey = 0, asked = 0; std::atomic<int> outs{0}; std::deque<std::pair<int64_t, float>> tags; Bytes seq; Com<IMFMediaType> ot;
   static void setU(ICodecAPI* a, const GUID& g, ULONG v) { if (!a) return; VARIANT x; VariantInit(&x); x.vt = VT_UI4; x.ulVal = v; a->SetValue(&g, &x); }
@@ -234,7 +236,7 @@ struct Encoder {
     Com<IMFSample> s; if (own) s = own; else s.p = ob.pSample; if (!s) return true;
     Com<IMFMediaBuffer> b; BYTE* d; DWORD n; if (FAILED(s->ConvertToContiguousBuffer(&b)) || FAILED(b->Lock(&d, nullptr, &n))) return true;
     Pkt p; p.d = std::make_shared<Bytes>(d, d + n); b->Unlock(); outs++; LONGLONG ts = 0; s->GetSampleTime(&ts); p.t = ts; while (tags.size() > 1 && tags[1].first <= ts) tags.pop_front(); if (!tags.empty()) p.fps = tags[0].second; p.key = mux::isKey(p.d->data(), p.d->size(), codec); if (p.key) lastKey = p.t;
-    if (seq.empty()) header(); { std::lock_guard<std::mutex> l(mx); if (hdr.empty() && !seq.empty()) hdr = seq; } push(std::move(p)); return true;
+    if (seq.empty()) header(); if (!sink) { std::lock_guard<std::mutex> l(mx); if (hdr.empty() && !seq.empty()) hdr = seq; } if (sink) sink(std::move(p)); else push(std::move(p)); return true;
   }
   bool pump() { bool fatal = false; if (!async) { while (drainOne(fatal)); return !fatal; }
     for (;;) { Com<IMFMediaEvent> e; HRESULT hr = ev->GetEvent(MF_EVENT_FLAG_NO_WAIT, &e); if (hr == MF_E_NO_EVENTS_AVAILABLE) return true; if (FAILED(hr)) return false; MediaEventType ty; e->GetType(&ty); if (ty == METransformNeedInput) need++; else if (ty == METransformHaveOutput) { drainOne(fatal); if (fatal) return false; } else if (ty == MEError) return false; } }
@@ -245,6 +247,9 @@ struct Encoder {
 };
 
 // ---------- capture: screen -> graphics card scaler -> encoder. Pixels never touch the processor on the normal path ----------
+#include "cam.h"
+int camState() { return cam::state; }
+std::vector<std::pair<std::wstring, std::wstring>> cameras() { std::vector<std::pair<std::wstring, std::wstring>> o; for (auto& d : cam::devices()) o.push_back({d.name, d.link}); return o; }
 struct Session {
   Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput1> o1; Com<IDXGIOutputDuplication> dup; Com<IMFDXGIDeviceManager> mgr; Encoder enc; int sw = 0, sh = 0, w = 0, h = 0, fps = 60, made = 0, dropped = 0; bool hw = true, direct = true; std::atomic<bool> dead{false}, stop{false}; std::thread et; std::mutex qm; struct Job { Com<IMFSample> s; int64_t t; float fps; }; std::deque<Job> jobs; HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr); double hz = 60; enum { N = 20 };
   // HDR desktop: the old capture call hands back the HDR picture clipped to 8 bits, so SDR content shown brighter than 80 nits comes out blown out.
@@ -361,15 +366,15 @@ static void videoThread() {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); DWORD ix = 0; AvSetMmThreadCharacteristicsW(L"Capture", &ix);   // Windows keeps a slice of the processor free for this, even under a heavy game
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); if (auto* tf = getenv("NABBED_TEST")) testFeed(tf);
   HWND gw = nullptr; std::unique_ptr<Session> s; HMONITOR mon = nullptr; Settings used; Pacer pace; Rate rate; double now_ = 60; bool fresh = true; int64_t lastGuard = 0, away = 0, lastCheck = 0; HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2 /*high resolution*/, TIMER_ALL_ACCESS); if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
-  auto end = [&]{ s.reset(); record(false); shotWanted = false; desk = false; active = false; profile = -1; gw = nullptr; { std::lock_guard<std::mutex> l(sm); spans.clear(); } clearRing(); std::lock_guard<std::mutex> l(mx); gameName.clear(); hdr.clear(); }; bool here = false; int fails = 0, blips = 0; DWORD gpid = 0; int64_t blipLog = 0;
+  auto end = [&]{ cam::want(false); s.reset(); record(false); shotWanted = false; desk = false; active = false; profile = -1; gw = nullptr; { std::lock_guard<std::mutex> l(sm); spans.clear(); } clearRing(); std::lock_guard<std::mutex> l(mx); gameName.clear(); hdr.clear(); }; bool here = false; int fails = 0, blips = 0; DWORD gpid = 0; int64_t blipLog = 0;
   while (!quit) {
     int64_t t = now100(); dueMoments();
     if (t - lastCheck > 5000000) { lastCheck = t; HWND w = nullptr; HMONITOR m = nullptr; std::wstring name; bool g = !paused && findGame(w, m, name) && allowed(name); if (!g && !paused && cfg.desktop && (!s || desk) && (w = GetShellWindow())) { m = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY); name = L"Desktop"; g = true; }
       DWORD pid = 0; if (g) GetWindowThreadProcessId(w, &pid);
       if (g && s && (w == gw || pid == gpid) && m == mon) { gw = w; if (!here) { s->enc.key(); fresh = true; } here = true; away = 0; if (!guarded && t - lastGuard > 100000000) { lastGuard = t; guarded = hasAntiCheat(w); } }
-      else if (g) { if (pid != gpid || !s) { if (pid != gpid) end(); } s.reset(); s.reset(new Session); { std::lock_guard<std::mutex> l(mx); gameName = name; } guarded = true; desk = cfg.desktop && w == GetShellWindow(); if (s->open(m)) { gw = w; gpid = pid; guarded = hasAntiCheat(w); adminGame = !guarded && runsAsAdmin(w); if (adminGame) logf("this game runs as administrator"); mon = m; here = true; away = 0; used = cfg; fresh = true; { DWORD q = 0; wchar_t pb[1024] = L""; DWORD pn = 1024; GetWindowThreadProcessId(w, &q); if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, q)) { QueryFullProcessImageNameW(ph, 0, pb, &pn); CloseHandle(ph); } profile = gameOf(PathFindFileNameW(pb)); reRule(); if (profile >= 0) logf("known game: %s, triggers %d", kGames[profile].id, triggers(kGames[profile].id)); } active = true; static DWORD sp = 0; if (sp != pid || !session) { sp = pid; FILETIME ft; GetSystemTimeAsFileTime(&ft); session = int64_t(uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime); } fails = 0; logf("buffering %ls", name.c_str()); } else { end(); if (++fails > 3) Sleep(5000); } }
+      else if (g) { if (pid != gpid || !s) { if (pid != gpid) end(); } s.reset(); s.reset(new Session); { std::lock_guard<std::mutex> l(mx); gameName = name; } guarded = true; desk = cfg.desktop && w == GetShellWindow(); if (s->open(m)) { gw = w; gpid = pid; guarded = hasAntiCheat(w); adminGame = !guarded && runsAsAdmin(w); if (adminGame) logf("this game runs as administrator"); mon = m; here = true; away = 0; used = cfg; fresh = true; { DWORD q = 0; wchar_t pb[1024] = L""; DWORD pn = 1024; GetWindowThreadProcessId(w, &q); if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, q)) { QueryFullProcessImageNameW(ph, 0, pb, &pn); CloseHandle(ph); } profile = gameOf(PathFindFileNameW(pb)); reRule(); if (profile >= 0) logf("known game: %s, triggers %d", kGames[profile].id, triggers(kGames[profile].id)); } active = true; static DWORD sp = 0; if (sp != pid || !session) { sp = pid; FILETIME ft; GetSystemTimeAsFileTime(&ft); session = int64_t(uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime); } fails = 0; logf("buffering %ls", name.c_str()); cam::want(true); } else { end(); if (++fails > 3) Sleep(5000); } }
       else { here = false; shotWanted = false; if (s) { if (!away) away = t; if (paused || !IsWindow(gw) || (t - away > 1200000000ll && !recOn) || (desk && !cfg.desktop)) { logf("stopped"); end(); } } else if (active) end(); }      // keep the moment for 2 min after alt-tab
-      if (s && (used.quality != cfg.quality || used.av1 != cfg.av1 || used.res != cfg.res || used.fps != cfg.fps)) { logf("recording settings changed"); end(); gpid = 0; } isAway = s && !here; }
+      if (s && (used.quality != cfg.quality || used.av1 != cfg.av1 || used.res != cfg.res || used.fps != cfg.fps)) { logf("recording settings changed"); end(); gpid = 0; } isAway = s && !here; cam::want(active); }
     if (!s || !here) { Sleep(s ? 100 : 500); continue; }
     if (fresh) { fresh = false; now_ = evenRate(s->hz, s->fps); pace.start(now_, t); rate = Rate(); s->dropped = 0; std::lock_guard<std::mutex> l(mx); vf = int(now_ + .5); logf("screen %.2f Hz, recording %.2f fps", s->hz, now_); }
     int64_t wait = pace.due() - now100(); if (wait > 2000) { LARGE_INTEGER due; due.QuadPart = -wait; if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 100); else Sleep(DWORD(wait / 10000)); }
@@ -421,7 +426,7 @@ static void saveThread() {
     std::wstring tail = (j.automatic ? (why.empty() ? L"" : L" - " + why) + L" auto" : L"") + L".mp4"; std::wstring f = stamped(s.game, j.at, tail), tmp = f + L".part";
     if (big) { ok = straight(s, tmp) && MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING); if (!ok) DeleteFileW(tmp.c_str()); }
     HANDLE h = m.empty() ? INVALID_HANDLE_VALUE : CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (h != INVALID_HANDLE_VALUE) { DWORD wr = 0; ok = WriteFile(h, m.data(), DWORD(m.size()), &wr, nullptr) && wr == m.size(); CloseHandle(h); if (ok) ok = MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING); if (!ok) DeleteFileW(tmp.c_str()); }
-    int held_ = 0; for (size_t i = 1; i < s.v.size(); i++) held_ += s.v[i].t - s.v[i-1].t > int64_t(1.5e7 / s.v[i].fps); logf("save %s: %ls %.1f s, %zu bytes, %zu frames at %.1f fps, %d held, %dx%d codec %d", ok ? "ok" : "FAILED", j.automatic ? j.why.c_str() : L"by key", (s.v.back().t - s.v[0].t) / 1e7, big ? size_t(size) : m.size(), s.v.size(), s.v.back().fps, held_, s.w, s.h, s.codec); if (ok) { saved++; note(f, j); tidySoon(); } PostMessageW(hMain, WM_APP_SAVED, ok, 0); }
+    int held_ = 0; for (size_t i = 1; i < s.v.size(); i++) held_ += s.v[i].t - s.v[i-1].t > int64_t(1.5e7 / s.v[i].fps); logf("save %s: %ls %.1f s, %zu bytes, %zu frames at %.1f fps, %d held, %dx%d codec %d", ok ? "ok" : "FAILED", j.automatic ? j.why.c_str() : L"by key", (s.v.back().t - s.v[0].t) / 1e7, big ? size_t(size) : m.size(), s.v.size(), s.v.back().fps, held_, s.w, s.h, s.codec); if (ok) { saved++; note(f, j); tidySoon(); cam::save(f, j.clock); } PostMessageW(hMain, WM_APP_SAVED, ok, 0); }
   MFShutdown(); CoUninitialize();
 }
 bool saveClip(std::shared_ptr<Snap> given) { int64_t t = now100(); if (t - lastSave < 5000000) return false; lastSave = t; int64_t f = given ? 0 : back(cfg.seconds); return (given || f) && enqueue(given, f, INT64_MAX, L"", false); }
