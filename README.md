@@ -8,6 +8,8 @@ A simple, light game clipper for Windows. It turns your clips into TikToks and S
 
 [Download](../../releases/latest) · [Suggest something](../../issues/new?template=idea.yml) · [Report a problem](../../issues/new?template=problem.yml)
 
+**The editors are a work in progress.** I need your feedback on what to change. Yes, Nabbed Studio is a lot like DaVinci Resolve, on purpose, but you can render on your graphics card for free.
+
 ![Home, with clips sorted by day and by game](docs/clips.png)
 
 </div>
