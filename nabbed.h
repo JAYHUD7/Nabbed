@@ -53,6 +53,7 @@ struct Settings {
   std::map<std::string, int> tails;                              // by game id: seconds to keep rolling after a moment, instead of tail
   std::wstring sound;                                  // output to record; empty = choose automatically
   std::wstring ignore;                                 // extra exe names, comma separated
+  bool ai = false; int aiNudges = 0;                   // AI editing turned on, and how often the editor has suggested it
   std::wstring cam; int camW = 1920, camH = 1080, camFps = 30;   // webcam: empty = off. Its picture size and speed
 };
 extern Settings cfg; enum { kSave = 1, kReplay, kRecord, kShot, kKeys };
@@ -97,7 +98,7 @@ namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool
 namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); bool get(const std::string& url, std::string& out, int64_t most, const std::function<bool(int64_t)>& tick); std::string sha256(const std::string&); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
 namespace share { std::wstring lock(const std::string& s); std::string unlock(const std::wstring& s); int post(const std::string& to, const std::wstring& file, const std::wstring& name, std::atomic<int>* pc = nullptr); }
-namespace ai { struct Specs { std::wstring gpu; int vendor = 0; double vram = 0, ram = 0, disk = 0; }; struct Pick { bool ok = false; std::wstring label; int64_t bytes = 0; }; Specs specs(); Pick pick(const Specs& s); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); void remove(); bool running(); bool startServer(); void stopServer(); bool chat(const std::string& body, std::string& out, DWORD wait); void watch(); }   // AI editing, opt-in: pc counts to 1000
+namespace ai { struct Specs { std::wstring gpu; int vendor = 0; double vram = 0, ram = 0, disk = 0; }; struct Pick { bool ok = false; std::wstring label; int64_t bytes = 0; }; Specs specs(); Pick pick(const Specs& s); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); void remove(); bool running(); bool died(); bool startServer(); void stopServer(); bool chat(const std::string& body, std::string& out, DWORD wait); void watch(); }   // AI editing, opt-in: pc counts to 1000
 namespace talk { bool able(); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); bool hear(const std::vector<int16_t>& pcm, std::vector<Word>& out, std::atomic<bool>& stop); }
 namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); std::vector<feed::Word> words(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Snap> showing(); }
@@ -108,7 +109,7 @@ namespace media { void sample(const std::wstring& file, int kind, double secs, i
 #endif
 namespace media {
 void restReaders();   // lets go of the graphics device the players share, when the window closes
-bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool shotThumb(const std::wstring& png, const std::wstring& jpg, int W, int H); bool trim(const std::wstring& in, const std::wstring& out, double from, double to, std::atomic<int>* percent, std::atomic<bool>* stop); bool gif(const std::wstring& in, const std::wstring& out, double from, double to, int W, std::atomic<int>* percent, std::atomic<bool>* stop = nullptr); bool canPlay(int codec); bool canRecordAv1();
+bool stills(const std::wstring& file, double every, int box, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&)> got); bool thumb(const std::wstring& file, const std::wstring& jpg, int W, int H); bool shotThumb(const std::wstring& png, const std::wstring& jpg, int W, int H); bool trim(const std::wstring& in, const std::wstring& out, double from, double to, std::atomic<int>* percent, std::atomic<bool>* stop); bool gif(const std::wstring& in, const std::wstring& out, double from, double to, int W, std::atomic<int>* percent, std::atomic<bool>* stop = nullptr); bool canPlay(int codec); bool canRecordAv1();
 struct Player { Player(const std::wstring& file, int boxW, int boxH, bool sound); ~Player(); bool latest(std::vector<uint8_t>& px, int& w, int& h, uint64_t& seq); double pos(); void pause(bool); bool paused(); void seek(double); void range(double from, double to); void pace(double speed, double volume); std::atomic<double> dur{0}; std::atomic<bool> failed{false}, once{false}; bool ended(); struct I; I* i; };   // once: stops at the end instead of starting over
 bool shrink(const std::wstring& in, const std::wstring& out, double secs, int64_t maxBytes);
 struct Edit { double from = 0, to = 0, speed = 1, volume = 1; bool tall = false; int64_t maxBytes = 0; };   // maxBytes: shrink to fit, 0 = keep the quality
@@ -116,7 +117,7 @@ bool render(const std::wstring& in, const std::wstring& out, const Edit&, std::a
 // the editor
 struct Bank { std::mutex m; std::map<std::wstring, cut::Pcm> v; void load(const std::wstring&, double most, std::atomic<bool>* stop); cut::Pcm peek(const std::wstring&); };   // decoded sound, shared by everything that needs it
 struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const std::wstring& file); void strip(const std::wstring& file, int want, std::atomic<bool>& stop, std::function<void(double, const std::vector<uint8_t>&, int, int)> got);
-struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; };   // at: time in the clip. T: time in the edit
+struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; std::vector<std::shared_ptr<Frame>> lay; };   // at: time in the clip. T: time in the edit
 struct Reel { Reel(const cut::Project&, std::shared_ptr<Bank>, int boxW, int boxH); ~Reel(); void set(const cut::Project&); void seek(double); void play(bool); bool playing(); double pos(); bool shot(std::shared_ptr<Frame>& now, std::shared_ptr<Frame>& next); std::atomic<bool> failed{false}; struct I; I* i; };
 bool study(const std::wstring& file, const std::vector<Rule>& rules, scan::Signs& out, std::atomic<int>* percent, std::atomic<bool>* stop, Bank* bank = nullptr, const feed::Area* area = nullptr, const std::wstring& me = L"");   // area: where the kill feed is. Watches and listens to a whole clip
 bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop);
