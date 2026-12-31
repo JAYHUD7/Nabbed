@@ -5,7 +5,7 @@ static void closeSource() { stopView(srcV); srcIn = srcOut = -1; }
 // Puts from..to of a clip into the timeline at the playhead (between parts; a part under the line is split first). Text and stickers stay with their moments.
 static void insertClip(CP c, double from, double to) {
   if (!playable(c)) return; mark(); const int s = fileOf(c); if (s < 0) { E->undo.pop_back(); say(L"That clip can't be added."); return; } const cut::Project old = E->p; const double T = E->reel->pos(); if (E->p.cuttable(T)) E->p.cutAt(T); int k = int(E->p.parts.size()); for (size_t i = 0; i < E->p.parts.size(); i++) if (E->p.start(int(i)) >= T - 1e-3) { k = int(i); break; }
-  cut::Part q = E->p.parts[std::min(k, int(E->p.parts.size()) - 1)]; q.src = s; const double secs = E->films[s]->pb.secs; q.from = std::clamp(from < 0 ? 0. : from, 0., secs); q.to = std::clamp(to < 0 ? secs : to, q.from + .2, secs); q.speed = 1; q.glide = false; q.vol = 1; q.effect = cut::NoEffect; q.enter = cut::Cut; tidy(q);
+  cut::Part q = E->p.parts.empty() ? cut::Part() : E->p.parts[std::min(k, int(E->p.parts.size()) - 1)]; if (E->p.parts.empty()) { const auto& b = E->films[s]->pb; q.a.zoom = b.h > b.w ? 1.f : .5f; } q.src = s; const double secs = E->films[s]->pb.secs; q.from = std::clamp(from < 0 ? 0. : from, 0., secs); q.to = std::clamp(to < 0 ? secs : to, q.from + .2, secs); q.speed = 1; q.glide = false; q.vol = 1; q.effect = cut::NoEffect; q.enter = cut::Cut; tidy(q);
   E->p.parts.insert(E->p.parts.begin() + k, q); E->p.follow(old); touch(); E->reel->seek(E->p.start(k)); }
 static void drawSource(RF r) {
   E->srcBox = r;
