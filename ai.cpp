@@ -42,7 +42,7 @@ static bool fetch(const File& f, int64_t& done, int64_t all, std::atomic<int>& p
     if (r && WinHttpSendRequest(r, range.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : range.c_str(), DWORD(-1), nullptr, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr) && WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &st, &n, nullptr) && (st == 200 || st == 206)) {
       if (st == 200 && have) { have = 0; h = Hash(); }   // the server ignored the range: start over
       FILE* o = _wfopen(part.c_str(), have ? L"ab" : L"wb"); std::vector<char> b(1 << 20); DWORD got = 0;
-      while (o && !stop) { if (!WinHttpReadData(r, b.data(), DWORD(b.size()), &got) || !got) break; if (fwrite(b.data(), 1, got, o) != got) break; h.add(b.data(), got); have += got; moved = true; pc = int((done + have) * 1000 / std::max<int64_t>(1, all)); if (have > f.size) break; }
+      while (o && !stop) { while (engine::inGame() && !stop) Sleep(500); if (!WinHttpReadData(r, b.data(), DWORD(b.size()), &got) || !got) break; if (fwrite(b.data(), 1, got, o) != got) break; h.add(b.data(), got); have += got; moved = true; pc = int((done + have) * 1000 / std::max<int64_t>(1, all)); if (have > f.size) break; }
       if (o) fclose(o); }
     if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s);
     if (stop) return false; if (have < f.size) { if (moved) tries = 0; if (++tries > 6) { logf("ai: %s stopped downloading (status %lu)", f.name, st); return false; } Sleep(2000 * tries); } }
@@ -53,8 +53,19 @@ static bool unzip(const File& f) {                         // Windows' own tar u
   const std::wstring to = dir() + L"engine"; CreateDirectoryW(to.c_str(), nullptr); wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH); std::wstring exe = std::wstring(sys) + L"\\tar.exe", cmd = L"\"" + exe + L"\" -xf \"" + dir() + wide(f.name) + L"\" -C \"" + to + L"\"";
   STARTUPINFOW su = {sizeof su}; PROCESS_INFORMATION pi = {}; if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &su, &pi)) return false; WaitForSingleObject(pi.hProcess, 300000); DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return code == 0; }
 
-static std::mutex m; static std::wstring modelPath, eyePath; static int moe = 0;
-bool ready() { const Specs s = specs(); const Tier* t = tierFor(s); if (!t) return false; for (auto* f : filesFor(s, *t)) if (sizeOf(dir() + wide(f->name)) != f->size || sizeOf(doneMark(*f)) < 0) return false; return sizeOf(dir() + L"engine\\llama-server.exe") > 0; }
+static std::mutex m;
+struct Paths { std::wstring engine, model, eye; };
+static Paths pathsOf(const Tier& t) {
+  const std::wstring d = dir(); Paths p{d + L"engine\\llama-server.exe", d + wide(t.model.name), d + wide(t.eye.name)};
+#ifdef NABBED_DEVBUILD
+  if (const wchar_t* o = _wgetenv(L"NABBED_AI_DIR")) { const std::wstring r = o; p = {r + L"\\engine\\llama-server.exe", r + L"\\dl\\" + wide(t.model.name), r + L"\\dl\\" + wide(t.eye.name)}; if (sizeOf(p.eye) < 0) p.eye = r + L"\\dl\\mmproj-F16.gguf"; }   // test builds only: files that are already on this PC
+#endif
+  return p; }
+bool ready() { const Specs s = specs(); const Tier* t = tierFor(s); if (!t) return false;
+#ifdef NABBED_DEVBUILD
+  if (_wgetenv(L"NABBED_AI_DIR")) { const Paths p = pathsOf(*t); return sizeOf(p.engine) > 0 && sizeOf(p.model) > 0 && sizeOf(p.eye) > 0; }
+#endif
+  for (auto* f : filesFor(s, *t)) if (sizeOf(dir() + wide(f->name)) != f->size || sizeOf(doneMark(*f)) < 0) return false; return sizeOf(dir() + L"engine\\llama-server.exe") > 0; }
 bool install(std::atomic<int>& pc, std::atomic<bool>& stop) {
   const Specs s = specs(); const Tier* t = tierFor(s); if (!t) return false; auto v = filesFor(s, *t); int64_t all = 0, done = 0; for (auto* f : v) all += f->size;
   logf("ai: %ls, %.1f GB, picked %ls, %.1f GB to get", s.gpu.c_str(), s.vram, t->label, all / 1073741824.);
@@ -70,14 +81,15 @@ static bool call(const wchar_t* verb, const std::wstring& path, const std::strin
   if (r && WinHttpSendRequest(r, L"Content-Type: application/json\r\n", DWORD(-1), (void*)body.data(), DWORD(body.size()), DWORD(body.size()), 0) && WinHttpReceiveResponse(r, nullptr) && WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &st, &n, nullptr)) { char b[16384]; DWORD got; ok = st == 200; while (WinHttpReadData(r, b, sizeof b, &got) && got) out.append(b, got); }
   if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s); return ok; }
 bool running() { return up; }
+bool died() { return proc && WaitForSingleObject(proc, 0) == WAIT_OBJECT_0; }
 void stopServer() { std::lock_guard<std::mutex> l(m); up = false; if (proc) { TerminateProcess(proc, 0); WaitForSingleObject(proc, 5000); CloseHandle(proc); proc = nullptr; } if (job) { CloseHandle(job); job = nullptr; } port = 0; }
 bool startServer() {                                       // loads the model on the card. Refuses while a game is on
-  if (engine::inGame()) return false; std::lock_guard<std::mutex> l(m); if (up) return true; const Specs s = specs(); const Tier* t = tierFor(s); if (!t || !ready()) return false;
+  if (engine::inGame()) return false; std::lock_guard<std::mutex> l(m); if (up && !died()) return true; up = false; if (proc) { CloseHandle(proc); proc = nullptr; } if (job) { CloseHandle(job); job = nullptr; } const Specs s = specs(); const Tier* t = tierFor(s); if (!t || !ready()) return false;
   { static const bool wsa = []{ WSADATA w; return WSAStartup(MAKEWORD(2, 2), &w) == 0; }(); (void)wsa; SOCKADDR_IN a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); SOCKET k = socket(AF_INET, SOCK_STREAM, 0); int len = sizeof a; if (k != INVALID_SOCKET && !bind(k, (sockaddr*)&a, sizeof a) && !getsockname(k, (sockaddr*)&a, &len)) port = ntohs(a.sin_port); if (k != INVALID_SOCKET) closesocket(k); } if (!port) return false;   // a free port, only reachable from this PC
-  const std::wstring d = dir(), exe = d + L"engine\\llama-server.exe"; std::wstring cmd = L"\"" + exe + L"\" -m \"" + d + wide(t->model.name) + L"\" --mmproj \"" + d + wide(t->eye.name) + L"\" -ngl 999 -c 32768 -fa on --jinja --no-webui --parallel 1 --host 127.0.0.1 --port " + std::to_wstring(port);
+  const Paths at = pathsOf(*t); const std::wstring exe = at.engine, d = exe.substr(0, exe.rfind(L'\\')); std::wstring cmd = L"\"" + exe + L"\" -m \"" + at.model + L"\" --mmproj \"" + at.eye + L"\" -ngl 999 -c 32768 -fa on --jinja --no-webui --parallel 1 --host 127.0.0.1 --port " + std::to_wstring(port);
   if (t->moe) cmd += L" --n-cpu-moe " + std::to_wstring(t->moe);
   job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {}; li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE; if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);   // closing Nabbed closes it too
-  STARTUPINFOW su = {sizeof su}; PROCESS_INFORMATION pi = {}; if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, nullptr, (d + L"engine").c_str(), &su, &pi)) { logf("ai: couldn't start the engine (%lu)", GetLastError()); return false; }
+  STARTUPINFOW su = {sizeof su}; PROCESS_INFORMATION pi = {}; if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS, nullptr, d.c_str(), &su, &pi)) { logf("ai: couldn't start the engine (%lu)", GetLastError()); return false; }
   if (job) AssignProcessToJobObject(job, pi.hProcess); ResumeThread(pi.hThread); CloseHandle(pi.hThread); proc = pi.hProcess;
   const int64_t t0 = now100(); while (now100() - t0 < 1800000000LL) { if (WaitForSingleObject(proc, 0) == WAIT_OBJECT_0) { DWORD code = 0; GetExitCodeProcess(proc, &code); logf("ai: the engine closed while loading (code %lu)", code); CloseHandle(proc); proc = nullptr; return false; } std::string o; if (call(L"GET", L"/health", "", o, 2000)) { up = true; logf("ai: model loaded in %.1f s", (now100() - t0) / 1e7); return true; } if (engine::inGame()) break; Sleep(400); }
   TerminateProcess(proc, 0); CloseHandle(proc); proc = nullptr; return false; }
