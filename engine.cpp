@@ -196,6 +196,7 @@ static bool runsAsAdmin(HWND w) {
 #include "record.h"
 // ---------- encoder: the graphics card's own video block, with Windows' software one as a last resort ----------
 struct Encoder {
+  LUID luid = {}; bool onCard = false;   // the graphics card that shows the screen: with two (say a built-in Radeon and an NVIDIA card), use the encoder on this one
   Com<IMFTransform> t; Com<IMFMediaEventGenerator> ev; Com<ICodecAPI> api; bool async = false, hw = false; int codec = 0; DWORD in = 0, out = 0; int w, h, fps, need = 0; int64_t lastKey = 0, asked = 0; std::atomic<int> outs{0}; std::deque<std::pair<int64_t, float>> tags; Bytes seq; Com<IMFMediaType> ot;
   static void setU(ICodecAPI* a, const GUID& g, ULONG v) { if (!a) return; VARIANT x; VariantInit(&x); x.vt = VT_UI4; x.ulVal = v; a->SetValue(&g, &x); }
   bool setup(IMFDXGIDeviceManager* mgr, int br) {
@@ -216,7 +217,11 @@ struct Encoder {
   void header() { Com<IMFMediaType> c; UINT32 n = 0; if (SUCCEEDED(t->GetOutputCurrentType(out, &c)) && SUCCEEDED(c->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &n)) && n) { seq.resize(n); c->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, seq.data(), n, nullptr); } }
   bool open(IMFDXGIDeviceManager* mgr, int W, int H, int F, int br, int cd, bool wantHw) {
     w = W; h = H; fps = F; codec = cd; hw = wantHw; MFT_REGISTER_TYPE_INFO o = {MFMediaType_Video, cd ? MFVideoFormat_AV1 : MFVideoFormat_H264}; IMFActivate** v = nullptr; UINT32 n = 0;
-    MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, (wantHw ? MFT_ENUM_FLAG_HARDWARE : MFT_ENUM_FLAG_SYNCMFT) | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &o, &v, &n); bool ok = false;
+    const UINT32 fl = (wantHw ? MFT_ENUM_FLAG_HARDWARE : MFT_ENUM_FLAG_SYNCMFT) | MFT_ENUM_FLAG_SORTANDFILTER; bool ok = false;
+    if (wantHw && onCard) { typedef HRESULT(WINAPI * Enum2)(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*, const MFT_REGISTER_TYPE_INFO*, IMFAttributes*, IMFActivate***, UINT32*); static auto e2 = (Enum2)(void*)GetProcAddress(GetModuleHandleW(L"mfplat.dll"), "MFTEnum2");
+      static const GUID adapterLuid = {0x1d39518c, 0xe220, 0x4da8, {0xa0, 0x7f, 0xba, 0x17, 0x25, 0x52, 0xd6, 0xb1}}; Com<IMFAttributes> at;   // MFT_ENUM_ADAPTER_LUID
+      if (e2 && SUCCEEDED(MFCreateAttributes(&at, 1)) && SUCCEEDED(at->SetBlob(adapterLuid, (const UINT8*)&luid, sizeof luid))) e2(MFT_CATEGORY_VIDEO_ENCODER, fl, nullptr, &o, at, &v, &n); }
+    if (!n) { CoTaskMemFree(v); v = nullptr; MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, fl, nullptr, &o, &v, &n); }
     for (UINT32 i = 0; i < n; i++) { if (!ok) { t.reset(); ev.reset(); api.reset(); need = 0; if (SUCCEEDED(v[i]->ActivateObject(__uuidof(IMFTransform), (void**)&t)) && setup(mgr, br)) { ok = true; wchar_t* nm = nullptr; UINT32 l; if (SUCCEEDED(v[i]->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &nm, &l))) { logf("encoder: %ls %dx%d %d bps", nm, w, h, br); CoTaskMemFree(nm); } } } v[i]->Release(); }
     CoTaskMemFree(v); return ok;
   }
@@ -270,6 +275,8 @@ struct Session {
   bool open(HMONITOR mon) { mon_ = mon;
     Com<IDXGIFactory1> f; if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return false; Com<IDXGIAdapter1> a; Com<IDXGIOutput> o; bool found = false;
     for (UINT i = 0; !found && f->EnumAdapters1(i, &a) == S_OK; i++) for (UINT j = 0; a->EnumOutputs(j, &o) == S_OK; j++) { DXGI_OUTPUT_DESC d; o->GetDesc(&d); if (d.Monitor == mon) { found = true; break; } } if (!found) return false;
+    { DXGI_ADAPTER_DESC1 ad; LARGE_INTEGER umd = {}; if (SUCCEEDED(a->GetDesc1(&ad))) { enc.luid = ad.AdapterLuid; enc.onCard = true; a->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd);
+        logf("graphics card: %ls (%s) driver %u.%u.%u.%u", ad.Description, ad.VendorId == 0x10DE ? "NVIDIA" : ad.VendorId == 0x1002 ? "AMD" : ad.VendorId == 0x8086 ? "Intel" : "other", unsigned(HIWORD(umd.HighPart)), unsigned(LOWORD(umd.HighPart)), unsigned(HIWORD(umd.LowPart)), unsigned(LOWORD(umd.LowPart))); } }
     if (FAILED(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx)) &&
         FAILED(D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return false;
     // Copying one frame is a sliver of work for the card, but it has to happen on time, even when a game keeps the card at 100%.
