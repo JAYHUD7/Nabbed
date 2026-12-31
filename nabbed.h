@@ -75,7 +75,9 @@ std::wstring nameIn(int game);                             // by kGames index, -
 void setOwn(const std::string& game, const std::wstring& words);   // words to watch for in just this game
 void setTail(const std::string& game, int secs);           // 0: the usual Keep rolling after
 bool inGame();
-int camState();                                            // webcam: 0 off, 1 on, 2 in use by another app, 3 not found, 4 failed
+int camState();
+void setCam(const std::wstring& link, int w, int h, int fps);   // the webcam picked in settings; empty link = off
+void camDropped(const std::wstring& clip); void camMoved(const std::wstring& from, const std::wstring& to);   // keep a clip's camera video with it                                            // webcam: 0 off, 1 on, 2 in use by another app, 3 not found, 4 failed
 std::vector<std::pair<std::wstring, std::wstring>> cameras();   // name and id of each camera, without opening any                                             // a game is on, not just the desktop
 struct Snap { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; int codec = 0; std::vector<int16_t> pcm, own, voice; std::wstring game; };
 void start(); void stop();
