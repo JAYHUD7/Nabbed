@@ -128,12 +128,14 @@ struct NormStd { const wchar_t* name; float lufs, peak; };   // Deliver's normal
 inline const NormStd kNorms[] = {{L"YouTube", -14, -1}, {L"TikTok", -14, -1}, {L"Instagram Reels", -14, -1}, {L"Twitch and Kick", -14, -1}, {L"Spotify", -14, -1}, {L"Apple Podcasts", -16, -1}, {L"EBU R128 broadcast", -23, -1}, {L"ATSC A/85 broadcast", -24, -2}, {L"Custom", -14, -1}};
 inline constexpr int kNormCount = int(sizeof kNorms / sizeof kNorms[0]);
 struct Lufs {   // integrated loudness as ITU-R BS.1770 measures it: K-weighting, 400 ms blocks every 100 ms, gated at -70 LUFS and 10 LU under the average. 48 kHz stereo
-  double z[2][4] = {}, sub[4] = {}, cur = 0; int got = 0, subs = 0; std::vector<double> blocks;
+  double z[2][4] = {}, sub[4] = {}, cur = 0; int got = 0, subs = 0; std::vector<double> blocks; std::deque<double> recent;   // recent: the last 3 s in 100 ms steps, for the live meter
+ 
   static double stage(double x, double* s, const double* b, const double* a) { const double y = b[0] * x + s[0]; s[0] = b[1] * x - a[1] * y + s[1]; s[1] = b[2] * x - a[2] * y; return y; }
   void add(float l, float r) { static const double b1[3] = {1.53512485958697, -2.69169618940638, 1.19839281085285}, a1[3] = {1, -1.69065929318241, .73248077421585}, b2[3] = {1, -2, 1}, a2[3] = {1, -1.99004745483398, .99007225036621};
     const float in[2] = {l, r}; for (int c = 0; c < 2; c++) { const double y = stage(stage(in[c], z[c], b1, a1), z[c] + 2, b2, a2); cur += y * y; }
-    if (++got < 4800) return; sub[subs % 4] = cur; subs++; cur = 0; got = 0; if (subs >= 4) blocks.push_back((sub[0] + sub[1] + sub[2] + sub[3]) / 19200); }
+    if (++got < 4800) return; sub[subs % 4] = cur; subs++; recent.push_back(cur); if (recent.size() > 30) recent.pop_front(); cur = 0; got = 0; if (subs >= 4) blocks.push_back((sub[0] + sub[1] + sub[2] + sub[3]) / 19200); }
   static double lu(double ms) { return ms > 0 ? -.691 + 10 * std::log10(ms) : -99; }
+  double last(size_t n) const { if (recent.size() < std::min<size_t>(n, 4)) return -99; double s = 0; size_t c = 0; for (size_t i = recent.size() - std::min(n, recent.size()); i < recent.size(); i++) s += recent[i], c++; return lu(s / (c * 4800)); }   // momentary: last(4), short-term: last(30)
   double integrated() const { double s = 0; int c = 0; for (double b : blocks) if (lu(b) > -70) s += b, c++; if (!c) return -99; const double gate = lu(s / c) - 10; s = 0; c = 0; for (double b : blocks) if (lu(b) > -70 && lu(b) > gate) s += b, c++; return c ? lu(s / c) : -99; }
 };
 struct Limiter {   // keeps peaks under the ceiling without clipping: looks 5 ms ahead and eases the level down before a peak, then lets it back up over about 80 ms
