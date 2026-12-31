@@ -62,5 +62,9 @@ static bool resolveKey(UINT k, bool ctl, bool shf, bool alt) {   // true when th
   if (k == VK_OEM_4 || k == VK_OEM_6) { if (shf) trimTo(k == VK_OEM_6, ctl); return shf; }
   if (k == VK_F11 && shf) { fitToFill(); return true; }
   if ((k == VK_BACK || k == VK_DELETE) && !ctl && hasRange() && !E->typing) { cutRange(k == VK_DELETE); return true; }
-  if (k == VK_ESCAPE && (E->editSel > 0 || E->shut)) { E->editSel = -1; E->shut = 0; return true; }
+  if ((k == VK_BACK || k == VK_DELETE) && !ctl && deleteSel(k == VK_DELETE)) return true;
+  if (ctl && k == 'A') { std::vector<int> s; if (!shf) for (size_t i = 0; i < E->p.parts.size(); i++) if (!E->p.parts[i].gap) s.push_back(int(i)); selectOnly(s); return true; }
+  if (k == 'Y' && !ctl) { std::vector<int> s; for (size_t i = 0; i < E->p.parts.size(); i++) if (!E->p.parts[i].gap && E->p.start(int(i)) + E->p.parts[i].len() > T + 1e-3) s.push_back(int(i)); selectOnly(s); return true; }
+  if (ctl && k == 'C') { validSel(); if (E->sel.size() > 1) { clipboard.clear(); for (int i : E->sel) if (i < int(E->p.parts.size()) && !E->p.parts[i].gap) clipboard.push_back(E->p.parts[i]); say(L"Copied the clips."); return true; } }
+  if (k == VK_ESCAPE && (E->editSel > 0 || E->shut || !E->sel.empty())) { E->editSel = -1; E->shut = 0; E->sel.clear(); return true; }
   return false; }

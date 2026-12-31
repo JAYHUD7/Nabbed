@@ -2,6 +2,7 @@
 #pragma once
 
 static cut::Part* insPart() { if (E->p.parts.empty()) return nullptr; const int h = here(); if (h < 0 || h >= int(E->p.parts.size()) || E->p.parts[h].gap) return nullptr; return &E->p.parts[h]; }
+static bool twiceAt(RF r) { static DWORD t = 0; static float x = -1, y = -1; const DWORD now = GetTickCount(); const bool two = now - t < GetDoubleClickTime() && std::fabs(x - r.left) < .5f && std::fabs(y - r.top) < .5f; t = two ? 0 : now; x = r.left; y = r.top; return two; }   // a second press on the same control soon after the first
 using Getf = std::function<float()>; using Setf = std::function<void(float)>; using Showf = std::function<std::wstring(float)>;
 static Showf fmt(const wchar_t* f, float mult = 1, float add = 0) { return [f, mult, add](float v) { wchar_t b[32]; swprintf(b, 32, f, (v + add) * mult); return std::wstring(b); }; }
 
@@ -11,18 +12,18 @@ static void insHead(const wchar_t* name, float x, float& y, float w, bool change
 
 static void numBox(RF r, Getf get, Setf set, float lo, float hi, float perPx, Showf show, float neutral) {   // drag left or right; Shift is finer; right-click resets
   const bool o = in(r) || (held && in(r)); fill(r, o ? 0x2C2C32 : 0x18181C, 1, 3); edge(r, 0xFFFFFF, .06f, 3, 1); const float v = get(); { Raw keep; text(show(v), rc(r.left, r.top, r.right - r.left - 7, r.bottom - r.top), 11, std::fabs(v - neutral) > 1e-5f ? 0xFFFFFF : Soft, 600, 2); }
-  grab(r, [get, set, lo, hi, perPx](int ph) { static float s; if (ph == 0) { mark(); s = get(); return; } if (ph == 2) return; set(std::clamp(s + (mouse.x - pressed.x) * perPx * (GetKeyState(VK_SHIFT) < 0 ? .1f : 1.f), lo, hi)); touch(); }, IDC_SIZEWE);
+  grab(r, [get, set, lo, hi, perPx, r, neutral](int ph) { static float s; static bool reset; if (ph == 0) { mark(); s = get(); reset = twiceAt(r); if (reset) { set(neutral); touch(); } return; } if (reset) return; if (ph == 2) return; set(std::clamp(s + (mouse.x - pressed.x) * perPx * (GetKeyState(VK_SHIFT) < 0 ? .1f : 1.f), lo, hi)); touch(); }, IDC_SIZEWE);
   rhit(r, [set, neutral]{ item(IUndo, L"Reset", L"", [set, neutral]{ mark(); set(neutral); touch(); }); }); }
 
 static void insRow(const wchar_t* label, float x, float y, float w, Getf get, Setf set, float lo, float hi, float perPx, Showf show, float neutral, bool bar = true) {
-  { Raw keep; text(label, rc(x, y, w * .36f, 24), 11, Soft, 500); } const float bx = x + w - 92, bw = 70; const float v = get();
+  { Raw keep; text(label, rc(x, y, w * .36f, 24), 11, Soft, 500); } { RF lr = rc(x, y, w * .36f - 24, 24); hit(lr, [lr, set, neutral]{ if (twiceAt(lr)) { mark(); set(neutral); touch(); } }); hint(lr, L"Double-click to reset"); } const float bx = x + w - 92, bw = 70; const float v = get();
   if (bar) { const float sx = x + w * .36f, sw = bx - sx - 10; if (sw > 30) { const float k = std::clamp((v - lo) / (hi - lo), 0.f, 1.f), z = std::clamp((neutral - lo) / (hi - lo), 0.f, 1.f); fill(rc(sx, y + 11, sw, 2), 0x3A3A42, 1, 1); fill(rc(sx + sw * std::min(k, z), y + 11, sw * std::fabs(k - z), 2), Accent, 1, 1); fill(rc(sx + sw * k - 5, y + 7, 10, 10), 0xD8D8DE, 1, 5);
-      RF t = rc(sx - 6, y, sw + 12, 24); grab(t, [get, set, lo, hi, sx, sw](int ph) { if (ph == 0) mark(); if (ph == 2) return; set(lo + std::clamp((mouse.x - sx) / sw, 0.f, 1.f) * (hi - lo)); touch(); }); } }
+      RF t = rc(sx - 6, y, sw + 12, 24); grab(t, [get, set, lo, hi, sx, sw, t, neutral](int ph) { static bool reset; if (ph == 0) { mark(); reset = twiceAt(t); if (reset) { set(neutral); touch(); return; } } if (ph == 2 || reset) return; set(lo + std::clamp((mouse.x - sx) / sw, 0.f, 1.f) * (hi - lo)); touch(); }); } }
   numBox(rc(bx, y, bw, 24), get, set, lo, hi, perPx, show, neutral);
   if (std::fabs(v - neutral) > 1e-5f) { RF r = rc(x + w - 18, y + 3, 18, 18); icon(IUndo, x + w - 16, y + 5, 13, in(r) ? 0xFFFFFF : Mute); hit(r, [set, neutral]{ mark(); set(neutral); touch(); }); } }
 
 static void insPair(const wchar_t* label, float x, float y, float w, Getf gx, Setf sx, Getf gy, Setf sy, float lo, float hi, float perPx, Showf show, float neutral) {
-  { Raw keep; text(label, rc(x, y, w * .36f, 24), 11, Soft, 500); } const float bw = (w * .64f - 44) / 2; float u = x + w * .36f;
+  { Raw keep; text(label, rc(x, y, w * .36f, 24), 11, Soft, 500); } { RF lr = rc(x, y, w * .36f - 24, 24); hit(lr, [lr, sx, sy, neutral]{ if (twiceAt(lr)) { mark(); sx(neutral); sy(neutral); touch(); } }); hint(lr, L"Double-click to reset"); } const float bw = (w * .64f - 44) / 2; float u = x + w * .36f;
   { Raw keep; text(L"X", rc(u, y, 12, 24), 10, Mute, 700); } numBox(rc(u + 12, y, bw, 24), gx, sx, lo, hi, perPx, show, neutral); u += 14 + bw + 4;
   { Raw keep; text(L"Y", rc(u, y, 12, 24), 10, Mute, 700); } numBox(rc(u + 12, y, bw, 24), gy, sy, lo, hi, perPx, show, neutral);
   if (std::fabs(gx() - neutral) > 1e-5f || std::fabs(gy() - neutral) > 1e-5f) { RF r = rc(x + w - 18, y + 3, 18, 18); icon(IUndo, x + w - 16, y + 5, 13, in(r) ? 0xFFFFFF : Mute); hit(r, [sx, sy, neutral]{ mark(); sx(neutral); sy(neutral); touch(); }); } }
