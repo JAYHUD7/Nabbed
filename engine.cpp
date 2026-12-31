@@ -266,7 +266,18 @@ struct Session {
       if (FAILED(dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &tvs)) || FAILED(dev->CreatePixelShader(q->GetBufferPointer(), q->GetBufferSize(), nullptr, &tps))) return false; D3D11_BUFFER_DESC b = {16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0}; if (FAILED(dev->CreateBuffer(&b, nullptr, &tcb))) return false; }
     D3D11_TEXTURE2D_DESC t = {W, H, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0};
     if (toned) { D3D11_TEXTURE2D_DESC o; toned->GetDesc(&o); if (o.Width == t.Width && o.Height == t.Height) return true; } toned.reset(); rtv.reset(); tonedRes.reset(); return SUCCEEDED(dev->CreateTexture2D(&t, nullptr, &toned)) && SUCCEEDED(dev->CreateRenderTargetView(toned, nullptr, &rtv)) && SUCCEEDED(toned.as(tonedRes)); }
-  wgc::Cap cap; HWND win_ = nullptr; bool useWgc = true;   // the game's own window, taken the new way (wgc.h); the whole screen the old way only when that isn't possible
+  wgc::Cap cap; HWND win_ = nullptr; bool useWgc = true; static inline HWND noWgc = nullptr;   // noWgc: a window that only gave black pictures this way
+  // Old games in true exclusive fullscreen can come through the new way as black. For the first 20 s, look at a small patch now and then:
+  // all black every time while the game is in front means the old way it is, for this window.
+  Com<ID3D11Texture2D> patch; int patchAge = 0, blacks = 0, looks = 0; int64_t patchAt = 0, capStart = 0; bool patchDone = false;
+  bool blackCheck(IDXGIResource* r, int64_t t) {          // true: give up on the new way
+    if (patchDone || !cap.on()) return false; if (!capStart) capStart = t; if (t - capStart > 200000000) { patchDone = true; return false; }
+    if (patchAge) { if (++patchAge < 4) return false; D3D11_MAPPED_SUBRESOURCE m; HRESULT hr = ctx->Map(patch, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m); if (hr == DXGI_ERROR_WAS_STILL_DRAWING && patchAge < 30) return false; patchAge = 0; if (FAILED(hr)) return false;
+      bool dark = true; const bool half = cap.hdr; for (int y = 0; y < 16 && dark; y++) { const uint8_t* row = (const uint8_t*)m.pData + y * m.RowPitch; for (int x = 0; x < 16 && dark; x++) { if (half) { const uint16_t* q = (const uint16_t*)row + x * 4; dark = !(q[0] & 0x7FFF) && !(q[1] & 0x7FFF) && !(q[2] & 0x7FFF); } else { const uint8_t* q = row + x * 4; dark = !q[0] && !q[1] && !q[2]; } } }
+      ctx->Unmap(patch, 0); looks++; if (!dark) { patchDone = true; return false; } if (GetForegroundWindow() == win_) blacks++; if (blacks >= 12) { patchDone = true; logf("capture: the game window stays black, using the whole screen instead"); noWgc = win_; return true; } return false; }
+    if (t - patchAt < 10000000) return false; patchAt = t; Com<ID3D11Texture2D> x; if (FAILED(r->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&x))) return false; D3D11_TEXTURE2D_DESC d; x->GetDesc(&d);
+    if (!patch) { D3D11_TEXTURE2D_DESC p = d; p.Width = p.Height = 16; p.MipLevels = p.ArraySize = 1; p.BindFlags = 0; p.MiscFlags = 0; p.Usage = D3D11_USAGE_STAGING; p.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED(dev->CreateTexture2D(&p, nullptr, &patch))) { patchDone = true; return false; } }
+    D3D11_BOX b = {d.Width / 2 - 8, d.Height / 2 - 8, 0, d.Width / 2 + 8, d.Height / 2 + 8, 1}; ctx->CopySubresourceRegion(patch, 0, 0, 0, 0, x, 0, &b); patchAge = 1; return false; }   // the game's own window, taken the new way (wgc.h); the whole screen the old way only when that isn't possible
   void letGo() { if (cap.on()) cap.done(); else dup->ReleaseFrame(); }
   HRESULT duplicate() {                                    // the screen feed, in HDR when Windows shows HDR
     dup.reset(); cap.stop(); hdrOn = false; Com<IDXGIOutput6> o6; DXGI_OUTPUT_DESC1 d1;
@@ -285,7 +296,7 @@ struct Session {
     ctx->OMSetRenderTargets(1, &rt, nullptr); ctx->RSSetViewports(1, &vp_); ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(tvs, nullptr, 0); ctx->PSSetShader(tps, nullptr, 0); ctx->PSSetShaderResources(0, 1, &s); ctx->PSSetConstantBuffers(0, 1, &b); ctx->Draw(3, 0);
     ID3D11ShaderResourceView* none = nullptr; ctx->PSSetShaderResources(0, 1, &none); ID3D11RenderTargetView* nort = nullptr; ctx->OMSetRenderTargets(1, &nort, nullptr); r = tonedRes; return true; }
   Com<ID3D11VideoDevice> vd; Com<ID3D11VideoContext> vc; Com<ID3D11VideoProcessorEnumerator> ve; Com<ID3D11VideoProcessor> vp; Com<ID3D11Texture2D> src, pool[N], stage; Com<ID3D11Texture2D> peek; int peekAge = 0; int64_t peekAt = 0; Com<ID3D11VideoProcessorInputView> iv; Com<ID3D11VideoProcessorOutputView> ov[N];
-  bool open(HMONITOR mon, HWND win = nullptr) { mon_ = mon; win_ = win; useWgc = wgc::Cap::supported() && !getenv("NABBED_DUPLICATION");
+  bool open(HMONITOR mon, HWND win = nullptr) { mon_ = mon; win_ = win; useWgc = wgc::Cap::supported() && !getenv("NABBED_DUPLICATION") && !(win && win == noWgc);
     Com<IDXGIFactory1> f; if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return false; Com<IDXGIAdapter1> a; Com<IDXGIOutput> o; bool found = false;
     for (UINT i = 0; !found && f->EnumAdapters1(i, &a) == S_OK; i++) for (UINT j = 0; a->EnumOutputs(j, &o) == S_OK; j++) { DXGI_OUTPUT_DESC d; o->GetDesc(&d); if (d.Monitor == mon) { found = true; break; } } if (!found) return false;
     { DXGI_ADAPTER_DESC1 ad; LARGE_INTEGER umd = {}; if (SUCCEEDED(a->GetDesc1(&ad))) { enc.luid = ad.AdapterLuid; enc.onCard = true; a->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd);
@@ -339,7 +350,7 @@ struct Session {
   int count = 0; int64_t shown = 0;                        // how many frames the game has shown since the last look, and when the newest one appeared
   R frame(int64_t t, float rate) {
     if (dead) return Dead; count = 0; collect(); Com<IDXGIResource> r;
-    if (cap.on()) { int64_t when = 0; int got = 0; const int g = cap.next(r, when, got); if (g < 0) return Lost; if (!g) return Ok; shown = when; count = std::max(1, got); }
+    if (cap.on()) { int64_t when = 0; int got = 0; const int g = cap.next(r, when, got); if (g < 0) return Lost; if (!g) return Ok; shown = when; count = std::max(1, got); if (blackCheck(r, t)) { letGo(); useWgc = false; return Lost; } }
     else { DXGI_OUTDUPL_FRAME_INFO fi; HRESULT hr = dup->AcquireNextFrame(0, &fi, &r); if (hr == DXGI_ERROR_WAIT_TIMEOUT) return Ok; if (FAILED(hr)) return Lost;
     if (!fi.LastPresentTime.QuadPart) { letGo(); return Ok; } static LARGE_INTEGER f = []{ LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }(); shown = fi.LastPresentTime.QuadPart / f.QuadPart * 10000000 + fi.LastPresentTime.QuadPart % f.QuadPart * 10000000 / f.QuadPart; count = std::max<int>(1, fi.AccumulatedFrames); }
 #ifdef NABBED_DEVBUILD

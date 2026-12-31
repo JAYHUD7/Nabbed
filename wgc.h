@@ -50,7 +50,7 @@ struct Cap {
     { IAccessStatics* a = nullptr; if (SUCCEEDED(factory(L"Windows.Graphics.Capture.GraphicsCaptureAccess", iidAccess, &a))) { IInspectable* op = nullptr; if (SUCCEEDED(a->RequestAccess(0, &op)) && op) { IAsync* as = nullptr; if (SUCCEEDED(op->QueryInterface(iidAsync, (void**)&as))) { int st = 0; for (int i = 0; i < 100 && SUCCEEDED(as->Status(&st)) && !st; i++) Sleep(10); as->Release(); } op->Release(); } a->Release(); } }   // so the yellow border can be left off
     { ISession3* s3 = nullptr; if (SUCCEEDED(ses->QueryInterface(iidSession3, (void**)&s3))) { if (FAILED(s3->SetBorder(false))) logf("capture: Windows wants to draw a border"); s3->Release(); } }
     { ISession2* s2 = nullptr; if (SUCCEEDED(ses->QueryInterface(iidSession2, (void**)&s2))) { s2->SetCursor(false); s2->Release(); } }
-    { ISession5* s5 = nullptr; if (SUCCEEDED(ses->QueryInterface(iidSession5, (void**)&s5))) { s5->SetMinInterval(int64_t(1e7 / fps * .45)); s5->Release(); } }   // fewer copies for the card when a game draws far faster than we record
+    { static const char* mi = getenv("NABBED_WGCMIN"); const double f = mi ? atof(mi) : 0; ISession5* s5 = nullptr; if (f > 0 && SUCCEEDED(ses->QueryInterface(iidSession5, (void**)&s5))) { s5->SetMinInterval(int64_t(1e7 / fps * f)); s5->Release(); } }   // every frame by default, so Nabbed sees how fast the game really draws and records at a rate that divides evenly into it
     return ses->StartCapture(); }
   // 1: a frame, 0: nothing new yet, -1: the picture changed size or the capture ended
   // n: how many frames came since the last look; only the newest is kept, the rest go straight back

@@ -67,7 +67,11 @@ struct Rec {
     src->Shutdown(); { std::lock_guard<std::mutex> l(rm); ring.clear(); } return why; }
 };
 static std::unique_ptr<Rec> rec;
-static void want(bool on) {                                // called by the recorder whenever a game starts or stops being recorded
+static void want(bool on) {
+#ifndef NABBED_DEVBUILD
+  on = false;                                              // not in releases until it can be placed in an edit
+#endif
+                                 // called by the recorder whenever a game starts or stops being recorded
   const bool ok = on && !cfg.cam.empty(); if (ok && rec && rec->link == cfg.cam && rec->W == cfg.camW && rec->H == cfg.camH && rec->F == cfg.camFps) return; if (!ok && !rec) return;
   rec.reset(); if (ok) rec.reset(new Rec(cfg.cam, cfg.camW, cfg.camH, cfg.camFps)); }
 static std::wstring fileFor(const std::wstring& clip) { return dataDir() + L"\\camera\\" + PathFindFileNameW(clip.c_str()); }
