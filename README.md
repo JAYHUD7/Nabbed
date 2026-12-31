@@ -80,17 +80,38 @@ The first time you make captions, Nabbed downloads the caption add-on from this 
 
 Sending to your phone works over your own network. The QR code opens [a small page](web/index.html) on GitHub, because phones only let secure pages save to your photos. The video itself goes straight from your PC to your phone, encrypted, and never to GitHub. If that can't connect, the page offers a plain link to your PC instead, which isn't encrypted. The code is random, works only while it's on screen, and only gives access to that one video.
 
+## Where Nabbed is headed
+
+The goal is one app that gets all your clips, makes montages, edits them for you and posts them straight to your socials. A lot of that is already here. These are **plans**, not finished features:
+
+- **Webcam capture.** Off unless you turn it on, from basic webcams up to 4K. The camera is saved separately from the gameplay, so you can change the layout after recording: in a corner, or stacked above the game for vertical video
+- **Radeon testing.** Recording already uses whatever hardware encoder your graphics card has, but so far it's only been tested on NVIDIA. Next: proper testing of H.264 and AV1 on AMD Radeon cards
+- **More HDR work.** HDR desktops already record correctly as SDR. Next: testing on more HDR screens, then real HDR recording as an option
+- **Montages.** Pick some clips, a style and music, and get a finished vertical montage
+- **Posting to socials.** Discord sharing works now. Next: TikTok, YouTube and Instagram, once their apps approve it
+
+Each of these has to follow the same anti-cheat rules as above, and has to make no measurable difference to your fps.
+
 ## What still needs testing
 
 This is early, and so far it has only really been used on one PC. These are the things I most want to hear about:
 
 - How much it affects your FPS on your PC. It's been measured on one NVIDIA PC so far, where it made no measurable difference
 - AMD and Intel graphics cards, and laptops with two graphics chips
-- HDR screens, where colors may look washed out and screenshots may not work
+- HDR screens. Since 0.16.1, clips with Windows HDR on are saved as normal SDR, without the washed-out look. So far that's only been checked on one LG OLED, with Call of Duty. Screenshots with HDR on haven't been checked yet
 - Triggers for the games that read words on screen
 - How well auto edit does on real matches. So far it has only been tried on a handful
 
 When something goes wrong, **Settings > Copy log** gives you a short log to paste into your report.
+
+### Got an AMD Radeon card?
+
+I'm looking for Radeon testers, because I only have an NVIDIA card. If you can help, record a short clip and [open a report](../../issues/new?template=problem.yml) with:
+
+- Your graphics card, for example RX 7800 XT or RX 9070 XT
+- Your AMD driver version (AMD Software, under System)
+- Your log: in Nabbed, **Settings > Copy log**, then paste it in
+- Whether the clip looks and plays right, and anything odd you saw: a wrong size, a black screen, stutter or lower fps
 
 ## Build it yourself
 
