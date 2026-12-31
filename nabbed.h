@@ -46,7 +46,7 @@ struct Settings {
   int seconds = 15, quality = 1, corner = 1, res = 1080, fps = 60;   // quality 0 small, 1 balanced, 2 best; corner TL TR BL BR
   int theme = 0, volume = 100, style = 1; bool updates = true, ready = true, welcomed = false, portable = false; bool mic = false, dot = true, av1 = false, autostart = false;
   struct Key { UINT mod = MOD_ALT, key = 0; } keys[5] = {{}, {MOD_ALT, 'C'}, {MOD_ALT, 'X'}, {MOD_ALT, 'V'}, {MOD_ALT, 'B'}};   // by kSave, kReplay, kRecord, kShot
-  bool desktop = false, chime = false; int limit = 0, micVol = 100, sort = 0; std::wstring micId, folder;   // limit: GB, 0 = no limit. folder: empty = Videos\Nabbed
+  bool desktop = false, chime = false, voiceClips = true; int limit = 0, micVol = 100, sort = 0; std::wstring micId, folder;   // limit: GB, 0 = no limit. folder: empty = Videos\Nabbed
   bool autoMe = false, autoFriends = false, autoGame = false; int picky = 0, packs = 0, tail = 5;   // what may be clipped without a key press: nothing, unless chosen
   std::wstring words, me, discord;                              // your own on-screen triggers ("a|b + c"), and your name in games
   std::map<std::string, std::wstring> names, own;               // by game id: your name in that game (empty: use me), and words just for that game
