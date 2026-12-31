@@ -60,34 +60,45 @@ static std::string loudness(const std::wstring& file) {     // every quarter sec
   std::string o = "["; char b[16]; for (size_t i = 0; i < v.size(); i++) { snprintf(b, 16, "%.2f", v[i] / top); o += std::string(i ? "," : "") + b; } return o + "]"; }
 
 static const char* const kEditor =
-  "You are a top short-form video editor. You turn one game clip into a vertical 9:16 video people watch to the end. You answer with a plan in JSON.\n"
-  "All times are seconds in the original clip (the times in the events). Never work out times in the edit yourself.\n"
-  "- keep: the stretches of the clip to keep, in order. Open on action within the first second. Keep only the best stretch, usually 6 to 15 seconds, and NEVER less than 6 seconds in total unless the whole clip is shorter. Cut menus, loading, black screens and walking.\n"
-  "- slow: a smooth slow-motion ramp, only for the moment that earns it (the last kill of a multi-kill). Often one, sometimes none. 'at' is the moment, 'low' the speed, 'hold' seconds held.\n"
-  "- zoom: a short punch-in on the key kill. 'zoom' is how much closer (1.1 to 2), 'hold' how long.\n"
-  "- hook: one short line shown at the top for the first 2 seconds. No emoji spam, not cringe. Empty string for none.\n"
-  "- fade_out: end on a fade.\n"
-  "- say: one short plain sentence telling the user what you did or changed.\n"
-  "Leave captions, tone, music_volume, game_volume, shape and split out unless the user asks for them or they are already in the current plan.\n"
-  "Don't add effects for their own sake. The user's requests and remembered preferences come before these rules, except the 6 second minimum.";
+  "You are the editor's assistant in a game clip app. A program does the actual cutting. You only set its controls, in JSON. The program cuts clean: it starts lead_in seconds before the first chosen moment, ends 'after' seconds after the last one, cuts dead time between kills when cut_slow_parts is true, and never shows the player's death unless show_death is true.\n"
+  "The controls:\n"
+  "- moments: numbers (#) of the moments to build the edit around. Empty [] means the program picks the best run of kills by itself, which is usually right for a first edit.\n"
+  "- start_at / end_at: a moment number the edit must start / end at (-1 for none). Use these for requests like 'start at the second kill' or 'end on the headshot'.\n"
+  "- lead_in: seconds before the first moment (1.5 is normal, 3-5 for more build-up, 0.5 for straight into the action). after: seconds after the last moment (1 is normal).\n"
+  "- longest: the most seconds the edit may run ('fit' = as long as the action needs). whole_clip: true keeps the entire clip.\n"
+  "- slow_mo: 'none', 'last kill' or 'every kill'. slow_speed: '0.25' very slow, '0.4' normal, '0.6' light. zoom: 'none', 'last kill' or 'every kill'. zoom_amount: 1.1 to 2.\n"
+  "- title: short text on screen for the first 2 seconds, or empty. It names the PLAY (like '4 KILL STREAK' or 'NO SCOPE'), never the game's name. It must be TRUE to the moments list (never say more kills than there are). No emoji, not cringe. fade_out: end on a fade.\n"
+  "- tone, shape, split, music_volume, game_volume: leave out unless asked.\n"
+  "- think: write it FIRST. One or two sentences: what the user asked, and which controls you change to do it.\n"
+  "When the user asks for a change, copy the current controls and change ONLY what the request needs. Examples: 'shorter' -> lower lead_in and after, or a smaller longest. 'longer' or 'more build-up' -> raise lead_in. 'no slow mo' -> slow_mo 'none'. 'more slow mo' -> 'every kill' or slow_speed '0.25'. 'start at the 2nd kill' -> start_at = that kill's #. 'only the last kill' -> moments [its #]. 'show the whole thing' -> whole_clip true. 'show me dying' -> show_death true. 'no text' -> title empty.\n"
+  "For a first edit with no request: moments [], lead_in 1.5, after 1, longest 'fit', slow_mo 'last kill' only when there are two or more kills close together (otherwise 'none'), zoom 'none', a short title only if a moment earns it.";
 
+static std::string knobsFile(const std::wstring& slot) { CreateDirectoryW((dataDir() + L"\\ai").c_str(), nullptr); wchar_t n[40]; swprintf(n, 40, L"\\knobs-%016llx.json", (unsigned long long)key(slot)); return ask::narrow(dataDir() + L"\\ai" + n); }
 // The whole pipeline for one request. Returns what went wrong, or nothing.
 static std::wstring run(Work& w) {
   const media::Probe pb = media::probe(w.c->path); if (!(pb.secs > 0) || pb.w <= 0) return L"This clip can't be read."; if (pb.secs > kLongest) return L"That clip is too long for AI editing. Trim it to under 3 minutes first.";
   cut::Project look; const bool looked = cut::unpack(readText(editPath(L"look " + w.c->game)), look); cut::Project base; base.files = {w.c->path}; cut::base(base, looked ? &look : nullptr); cut::Part q = cut::shaped(looked ? &look : nullptr); q.from = 0; q.to = pb.secs; if (pb.h > pb.w) q.a.zoom = 1; base.parts = {q};
   if (!w.have) w.now = base, w.fresh = true;
+  if (!w.request.empty()) logf("ai: asked \"%ls\"", w.request.c_str());
   std::vector<Event> events; std::wstring why; if (!see(w, events, why)) return why;
-  set(Thinking, 100, w.request.empty() ? L"Planning the edit" : L"Making your change"); const std::string loud = loudness(w.c->path); const std::wstring tag = w.c->kind == store::Auto ? tagOf(*w.c) : std::wstring();
-  char secs[40]; snprintf(secs, 40, "%.2f", pb.secs); std::string user = "The clip is " + std::string(secs) + " seconds of " + ask::narrow(w.c->game) + ".\nWhat happens in it (from watching it): " + eventsJson(events) + "\nLoudness every 0.25 s (1 = loudest): " + loud + "\nIt was saved because: " + (tag.empty() ? std::string("the player pressed the save key") : ask::narrow(tag)) + "\n";
-  user += "How the edit looks now (times here are edit times, only for your information):\n" + ask::narrow(ask::describe(w.now));
+  std::vector<double> kills, deaths; { auto s = learn(w.c->path, w.c->game, true); for (int i = 0; i < 600 && s->state < 2 && !stopping; i++) Sleep(100); if (s->state == 2) kills = s->clip.signs.kills, deaths = s->clip.signs.deaths; }
+  std::vector<craft::Moment> seen; for (auto& e : events) seen.push_back({e.t, e.kind, e.note, false}); const auto moments = craft::merge(kills, deaths, seen, pb.secs);
+  logf("ai: %d kills from the feed, %d moments:\n%s", int(kills.size()), int(moments.size()), craft::list(moments).c_str());
+  set(Thinking, 100, w.request.empty() ? L"Planning the edit" : L"Making your change");
+  const std::wstring kf = ask::wide(knobsFile(w.slot)); craft::Knobs was; const bool known = !w.request.empty() && craft::read(ask::narrow(readText(kf)), was);
+  const craft::Cut now = craft::build(moments, pb.secs, was);
+  char secs[40]; snprintf(secs, 40, "%.1f", pb.secs); std::string user = "The clip is " + std::string(secs) + " seconds of " + ask::narrow(w.c->game) + ".\nMoments in it (# number, time, what):\n" + craft::list(moments);
   if (!w.taste.empty()) { user += "Things this user always wants:\n"; for (auto& t : w.taste) user += "- " + ask::narrow(t) + "\n"; }
-  if (!w.request.empty()) { if (!w.said.empty()) { user += "Earlier requests in this chat:\n"; for (auto& s : w.said) user += "- " + ask::narrow(s) + "\n"; } if (!w.fresh) user += "Current plan: " + ask::planOf(w.now) + "\nReturn the whole plan again with only what the request needs changed.\n"; user += "The user asks: " + ask::narrow(w.request) + "\n"; } else user += "Make the edit.\n";
+  if (!w.request.empty()) { if (!w.said.empty()) { user += "Earlier requests in this chat, already done:\n"; for (auto& s : w.said) if (s != w.request) user += "- " + ask::narrow(s) + "\n"; } user += "Current controls: " + craft::show(was) + "\nThat makes this edit: " + ask::narrow(now.said) + "\nThe user now asks: " + ask::narrow(w.request) + "\nSend all the controls, changed only as the request needs."; }
+  else user += "Make the first edit of this clip. Send all the controls.";
   std::string messages = "[{\"role\":\"system\",\"content\":" + ask::quote(kEditor) + "},{\"role\":\"user\",\"content\":" + ask::quote(user) + "}";
-  for (int tries = 0;; tries++) { std::string answer; if (!model(messages + "]", ask::planSchema(), .3, 100, answer, why)) return why;
-    cut::Project trial = w.now; const ask::Result r = ask::plan(trial, answer, pb.secs); logf("ai: plan %s", answer.c_str());
-    if (r.ok) { auto d = std::make_unique<Ready_>(); d->slot = w.slot; d->file = w.c->path; d->say = r.said; d->plan = answer; d->secs = pb.secs; d->fresh = w.request.empty(); d->base = base; ask::J j; if (ask::parse(answer, j)) if (const ask::J* c = j.get("captions")) d->wantsCaptions = c->b; std::lock_guard<std::mutex> l(m); ready_ = std::move(d); return L""; }
-    logf("ai: that plan didn't work: %ls", r.err.c_str()); if (tries >= 2) return L"The AI couldn't make a good edit of this clip. Try asking another way.";
-    messages += ",{\"role\":\"assistant\",\"content\":" + ask::quote(answer) + "},{\"role\":\"user\",\"content\":" + ask::quote("That plan can't be used: " + ask::narrow(r.err) + " Send a corrected whole plan.") + "}"; } }
+  for (int tries = 0;; tries++) { std::string answer; if (!model(messages + "]", craft::schema(), .2, 100, answer, why)) return why; logf("ai: controls %s", answer.c_str());
+    craft::Knobs k = was; std::wstring err; craft::Cut c; if (!craft::read(answer, k)) err = L"The answer wasn't valid JSON."; else { if (known) craft::keepUnasked(w.request, was, k); { std::wstring h = ask::wide(k.hook), g = w.c->game; for (auto* s : {&h, &g}) for (auto& ch : *s) ch = towlower(ch); if (!h.empty() && (h == g || g.find(h) != std::wstring::npos || h.find(g) != std::wstring::npos)) k.hook.clear(); } c = craft::build(moments, pb.secs, k); }
+    cut::Project trial = w.now; ask::Result r; if (err.empty()) { r = ask::plan(trial, c.plan, pb.secs); if (!r.ok) err = r.err; }
+    if (err.empty() && known && craft::show(k) == craft::show(was) && tries < 2) { logf("ai: nothing changed, asking again"); messages += ",{\"role\":\"assistant\",\"content\":" + ask::quote(answer) + "},{\"role\":\"user\",\"content\":" + ask::quote("Those are the same controls as before, so nothing the user asked for would happen. The user asked: " + ask::narrow(w.request) + "\nChange the controls that do that and send them all again.") + "}"; continue; }
+    if (err.empty()) { writeText(kf, ask::wide(craft::show(k))); auto d = std::make_unique<Ready_>(); d->slot = w.slot; d->file = w.c->path; d->say = c.said; d->plan = c.plan; d->secs = pb.secs; d->fresh = w.request.empty(); d->base = base; std::lock_guard<std::mutex> l(m); ready_ = std::move(d); return L""; }
+    logf("ai: those controls didn't work: %ls", err.c_str()); if (tries >= 2) return L"The AI couldn't make a good edit of this clip. Try asking another way.";
+    messages += ",{\"role\":\"assistant\",\"content\":" + ask::quote(answer) + "},{\"role\":\"user\",\"content\":" + ask::quote("That can't be used: " + ask::narrow(err) + " Send corrected controls.") + "}"; } }
 
 static void deliver();
 static void rest() {                                        // gives the graphics memory back after a few quiet minutes

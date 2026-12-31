@@ -10,6 +10,7 @@
 #include "icons.h"
 #include "scan.h"
 #include "ask.h"
+#include "craft.h"
 #include <initguid.h>
 #include <d2d1.h>
 #include <dwrite.h>
