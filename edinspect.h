@@ -1,6 +1,7 @@
 // The Inspector's clip sections: Transform, Cropping, Composite, Speed Change and Audio, for the clip under the playhead.
 #pragma once
 
+static float clipEffects(float x, float y, float w);
 static cut::Part* insPart() { if (E->p.parts.empty()) return nullptr; const int h = here(); if (h < 0 || h >= int(E->p.parts.size()) || E->p.parts[h].gap) return nullptr; return &E->p.parts[h]; }
 static bool twiceAt(RF r) { static DWORD t = 0; static float x = -1, y = -1; const DWORD now = GetTickCount(); const bool two = now - t < GetDoubleClickTime() && std::fabs(x - r.left) < .5f && std::fabs(y - r.top) < .5f; t = two ? 0 : now; x = r.left; y = r.top; return two; }   // a second press on the same control soon after the first
 using Getf = std::function<float()>; using Setf = std::function<void(float)>; using Showf = std::function<std::wstring(float)>;
@@ -50,7 +51,7 @@ static float clipVideo(float x, float y, float w) {          // returns where th
   insRow(L"Speed %", x, y, w, []{ auto* q = insPart(); return q ? float(q->speed) : 1.f; }, [](float v) { if (auto* q = insPart()) { const cut::Project old = E->p; q->speed = std::clamp(double(v), .1, 16.); E->p.follow(old); } }, .1f, 4, .005f, fmt(L"%.2f", 100), 1); y += 30;
   { wchar_t b[48]; swprintf(b, 48, L"Duration  %s", tcode(q->len()).substr(3).c_str()); Raw keep; text(b, rc(x, y, w, 22), 11, Mute, 500); } y += 26;
   { Raw keep; text(L"Freeze", rc(x, y, w * .36f, 24), 11, Soft, 500); } flipBtn(L"Freeze frame at playhead", x + w * .36f, y, w * .64f, false, []{ E->undo.pop_back(); freezePart(here()); }); y += 34;
-  return y; }
+  return clipEffects(x, y, w); }
 
 static float clipAudio(float x, float y, float w) {
   cut::Part* q = insPart(); if (!q) { text(L"Put the playhead on a clip to change its sound here.", rc(x, y, w, 20), 11, Mute); return y + 30; }

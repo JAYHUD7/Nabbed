@@ -1,6 +1,6 @@
 // Icons from Lucide (lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors. Turned into plain curves on a 24 by 24 grid.
 #pragma once
-enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, IFind, ISort, IMore, IImage, IDrop, IShare, ISelect, ITrimTool, IInsert, IOverwrite, IReplace, IMagnet, ILink, ILock, IUnlock, IFlag, IMarker, IEye, IMinus, IAutoSel, IFit, IPool, IMixer, IWheel, IDetail };
+enum Icon { IBack, IFull, IWindow, IUndo, IRedo, IScissors, ITrash, IPlus, ISound, IMuted, IPhone, ICopyIt, IPencil, IFolder, IZoomIn, IType, IMusic, IWand, ICrop, ILeft, IRight, IClose, IHelp, ICutLeft, ICutRight, IZap, IFilm, ICheck, IHome, IStar, IVideo, ICamera, ISliders, ITarget, IFind, ISort, IMore, IImage, IDrop, IShare, ISelect, ITrimTool, IInsert, IOverwrite, IReplace, IMagnet, ILink, ILock, IUnlock, IFlag, IMarker, IEye, IMinus, IAutoSel, IFit, IPool, IMixer, IWheel, IDetail, IUp, IDown };
 static const char* const kIcons[] = {
   "M12 19L5 12L12 5M19 12L5 12",   // arrow-left
   "M8 3L5 3C4.65 3 4.3 3.09 4 3.27C3.7 3.44 3.44 3.7 3.27 4C3.09 4.3 3 4.65 3 5L3 8M21 8L21 5C21 4.65 20.91 4.3 20.73 4C20.56 3.7 20.3 3.44 20 3.27C19.7 3.09 19.35 3 19 3L16 3M3 16L3 19C3 19.35 3.09 19.7 3.27 20C3.44 20.3 3.7 20.56 4 20.73C4.3 20.91 4.65 21 5 21L8 21M16 21L19 21C19.35 21 19.7 20.91 20 20.73C20.3 20.56 20.56 20.3 20.73 20C20.91 19.7 21 19.35 21 19L21 16",   // maximize
@@ -61,4 +61,6 @@ static const char* const kIcons[] = {
   "M6 4L6 20M12 4L12 20M18 4L18 20M4 14L8 14M10 8L14 8M16 16L20 16",   // IMixer
   "M21 12C21 16.97 16.97 21 12 21C7.03 21 3 16.97 3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12ZM12 3L12 21M3 12L21 12",   // IWheel
   "M3 12L21 12M12 6L12 18M8 9L5 12L8 15M16 9L19 12L16 15",   // IDetail
+  "M6 15L12 9L18 15",   // IUp
+  "M6 9L12 15L18 9",   // IDown
 };
