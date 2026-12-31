@@ -33,7 +33,9 @@ struct Speed {
 
 struct Color {                                             // plain colour fixes on top of the look (tone). 0 means unchanged
   float exposure = 0, contrast = 0, saturation = 0, temperature = 0, tint = 0, highlights = 0, shadows = 0, vignette = 0;
-  bool plain() const { return !exposure && !contrast && !saturation && !temperature && !tint && !highlights && !shadows && !vignette; }
+  float lift[4] = {}, gamma[4] = {}, gain[4] = {}, offset[4] = {}; std::vector<float> curve[4];   // wheels: red, green, blue, then all three. curves: all, red, green, blue as x y pairs between 0 and 1
+  bool primaries() const { for (int i = 0; i < 4; i++) if (lift[i] || gamma[i] || gain[i] || offset[i] || !curve[i].empty()) return true; return false; }
+  bool plain() const { return !exposure && !contrast && !saturation && !temperature && !tint && !highlights && !shadows && !vignette && !primaries(); }
 };
 // 3x4 colour matrix the renderer applies per pixel, from the fixes that are straight lines. Highlights, shadows and vignette are curves, done in the shader.
 inline void colorMatrix(const Color& c, float m[3][4]) {
