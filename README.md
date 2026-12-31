@@ -17,7 +17,7 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 ## What it does
 
 - **Saves the last 15, 30 or 60 seconds** when you press a key (Alt + C).
-- **Stays out of your game's way.** Recording runs on your graphics card's own video chip, and Nabbed never pushes in front of your game. In Call of Duty at 240 fps it made no measurable difference to fps or 1% lows, even while reading the kill feed.
+- **Stays out of your game's way.** Nabbed records the game's own window the way Windows built for recording apps, and the video is made on your graphics card's own video chip. In Call of Duty capped at 144 fps, the 1% lows were 117 with no Nabbed and 125 with Nabbed recording, so no measurable difference, even while reading the kill feed.
 - **Records whole matches** with Alt + V, and takes full resolution screenshots with Alt + B.
 - **Saves big plays by itself.** There are triggers made for 20 competitive games, and you can add your own words for any other game.
 - **Finds the good parts.** It listens to the sound, watches the motion and reads the words on screen to find the action, then cuts out the waiting around. In Counter-Strike 2 and Call of Duty it reads the kill feed, so it knows which kills are yours. After you play, your best moments are already cut and waiting, plus a highlights reel.

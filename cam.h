@@ -28,14 +28,16 @@ static void push(Pkt p) { std::lock_guard<std::mutex> l(rm); if (!ring.empty()) 
 static void clear() { std::lock_guard<std::mutex> l(rm); ring.clear(); ring.shrink_to_fit(); hdr.clear(); }
 
 // The camera's own little recorder: one thread that reads, copies onto the card and encodes
+struct Rec; static std::atomic<Rec*> owner{nullptr}; static std::atomic<int> closing{0};   // owner: the recorder whose pictures are kept; one still closing never touches them
 struct Rec {
   std::thread th; std::atomic<bool> stop{false}; std::wstring link; int W, H, F;
-  Rec(const std::wstring& l, int w, int h, int f) : link(l), W(w), H(h), F(f) { th = std::thread([this] { run(); }); }
+  Rec(const std::wstring& l, int w, int h, int f) : link(l), W(w), H(h), F(f) { owner = this; th = std::thread([this] { run(); }); }
+  bool mine() const { return owner == this; }
   ~Rec() { stop = true; if (th.joinable()) th.join(); }
   void run() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    while (!stop) { const int r = once(); if (stop) break; state = r; for (int i = 0; i < 30 && !stop; i++) Sleep(100); }   // unplugged or busy: try again every 3 s, quietly
-    clear(); state = 0; MFShutdown(); CoUninitialize(); }
+    while (!stop) { const int r = once(); if (stop) break; if (mine()) state = r; for (int i = 0; i < 30 && !stop; i++) Sleep(100); }   // unplugged or busy: try again every 3 s, quietly
+    if (mine()) { clear(); state = 0; } MFShutdown(); CoUninitialize(); }
   int once() {                                             // runs until stopped or the camera goes away; returns why it stopped
     Com<IMFMediaSource> src; HRESULT hr = source(link, src); if (FAILED(hr)) { logf("camera: not found %08lx", (unsigned long)hr); return 3; }
     Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) { src->Shutdown(); return 4; }
@@ -47,7 +49,7 @@ struct Rec {
       if (g == m.sub && int(w) == m.w && int(h) == m.h && b && int(a / double(b) + .5) == m.fps) { rd->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t); break; } }
     { Com<IMFMediaType> t; MFCreateMediaType(&t); t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12); MFSetAttributeSize(t, MF_MT_FRAME_SIZE, m.w, m.h); MFSetAttributeRatio(t, MF_MT_FRAME_RATE, m.fps, 1);
       if (FAILED(hr = rd->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, t))) { src->Shutdown(); logf("camera: can't turn %dx%d into the encoder's format %08lx", m.w, m.h, (unsigned long)hr); return 4; } }
-    Encoder enc; enc.sink = cam::push; Settings z = cfg; z.av1 = false; const int br = std::min(bitrateOf(z, m.w, m.h, m.fps), m.w * m.h >= 3840 * 2160 ? 40000000 : 16000000);
+    Encoder enc; enc.sink = cam::push; Settings z; z.quality = cfg.quality; z.av1 = false; const int br = std::min(bitrateOf(z, m.w, m.h, m.fps), m.w * m.h >= 3840 * 2160 ? 40000000 : 16000000);
     if (!enc.open(mgr, m.w, m.h, m.fps, br, 0, true)) { src->Shutdown(); logf("camera: no H.264 encoder for %dx%d %d fps", m.w, m.h, m.fps); return 4; }
     { std::lock_guard<std::mutex> l(rm); ring.clear(); hdr = enc.seq; rw = m.w; rh = m.h; }
     enum { N = 8 }; Com<ID3D11Texture2D> pool[N]; D3D11_TEXTURE2D_DESC td = {UINT(m.w), UINT(m.h), 1, 1, DXGI_FORMAT_NV12, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0};
@@ -65,7 +67,7 @@ struct Rec {
       else { BYTE* d; DWORD n; if (FAILED(b->Lock(&d, nullptr, &n))) continue; if (n >= DWORD(m.w * m.h * 3 / 2)) ctx->UpdateSubresource(dst, 0, nullptr, d, m.w, 0); b->Unlock(); }   // a camera that hands over plain memory
       Com<IMFSample> o; Com<IMFMediaBuffer> ob; MFCreateSample(&o); if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), dst, 0, FALSE, &ob))) continue; { Com<IMF2DBuffer> b2; DWORD n = 0; if (SUCCEEDED(ob.as(b2))) b2->GetContiguousLength(&n); ob->SetCurrentLength(n); }
       o->AddBuffer(ob); o->SetSampleTime(t); o->SetSampleDuration(int64_t(1e7 / m.fps)); enc.tags.push_back({t, float(m.fps)}); if (!enc.feed(o)) { why = 4; break; } made++; if (!enc.pump()) { why = 4; break; } }
-    src->Shutdown(); { std::lock_guard<std::mutex> l(rm); ring.clear(); } return why; }
+    src->Shutdown(); if (mine()) { std::lock_guard<std::mutex> l(rm); ring.clear(); } return why; }
 };
 static std::unique_ptr<Rec> rec; static std::mutex cm; static std::wstring wLink; static int wW = 1920, wH = 1080, wF = 30;   // what was picked, set by the settings page under cm
 static void want(bool on) {
@@ -74,9 +76,11 @@ static void want(bool on) {
 #endif
                                  // called by the recorder whenever a game starts or stops being recorded
   std::wstring l; int w, h, f; { std::lock_guard<std::mutex> g(cm); l = wLink; w = wW; h = wH; f = wF; } const bool ok = on && !l.empty(); if (ok && rec && rec->link == l && rec->W == w && rec->H == h && rec->F == f) return; if (!ok && !rec) return;
-  if (rec) std::thread([r = rec.release()] { delete r; }).detach();   // closing a camera can take a moment: never on the recorder's own thread
+  if (rec) { if (!ok) owner = nullptr; closing++; std::thread([r = rec.release()] { delete r; closing--; }).detach(); }   // closing a camera can take a moment: never on the recorder's own thread
   if (ok) rec.reset(new Rec(l, w, h, f)); }
-static std::wstring fileFor(const std::wstring& clip) { return dataDir() + L"\\camera\\" + PathFindFileNameW(clip.c_str()); }
+static std::wstring fileFor(const std::wstring& clip) {   // camera\<game folder>\<clip name>, so clips with the same name in two games never share one
+  const std::wstring name = PathFindFileNameW(clip.c_str()); std::wstring dir = clip.substr(0, clip.size() - name.size()); while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back(); return dataDir() + L"\\camera\\" + PathFindFileNameW(dir.c_str()) + L"\\" + name; }
+static void makeDir(const std::wstring& f) { const std::wstring d = f.substr(0, f.rfind(L'\\')); CreateDirectoryW(d.substr(0, d.rfind(L'\\')).c_str(), nullptr); CreateDirectoryW(d.c_str(), nullptr); }
 // The camera's part of a clip, taken from memory at the same moment as the game's frames, and laid on the clip's own timeline:
 // where the clip skips a long break (alt-tab), the camera skips it too, so the two stay together all the way through.
 struct Part { std::vector<Pkt> v; Bytes hdr; int w = 0, h = 0; };
@@ -87,14 +91,10 @@ static std::shared_ptr<Part> take(const std::vector<int64_t>& clock) {
     if (inGap) { waitKey = true; continue; } if (waitKey && !q.key) continue; waitKey = false; Pkt c = q; c.t = q.t - clock.front() - cut; o->v.push_back(std::move(c)); }
   if (o->v.size() < 2) return nullptr; return o; }
 static void save(const std::wstring& clip, const std::shared_ptr<Part>& p) {   // beside the clip; its first frame's time on the clip's timeline goes in a small note
-  if (!p || p->v.size() < 2) return; const Bytes m = mux::write(p->v, p->hdr, p->w, p->h, 0, {}); if (m.empty()) return; const std::wstring f = fileFor(clip); CreateDirectoryW((dataDir() + L"\\camera").c_str(), nullptr);
+  if (!p || p->v.size() < 2) return; const Bytes m = mux::write(p->v, p->hdr, p->w, p->h, 0, {}); if (m.empty()) return; const std::wstring f = fileFor(clip); makeDir(f);
   FILE* o = _wfopen(f.c_str(), L"wb"); if (!o) return; const bool ok = fwrite(m.data(), 1, m.size(), o) == m.size(); fclose(o); if (!ok) { DeleteFileW(f.c_str()); return; }
   if (FILE* n = _wfopen((f + L".txt").c_str(), L"w")) { fprintf(n, "starts %.3f\n", p->v[0].t / 1e7); fclose(n); } logf("camera saved: %.1f s, %zu frames", (p->v.back().t - p->v[0].t) / 1e7, p->v.size()); }
 static void drop(const std::wstring& clip) { const std::wstring f = fileFor(clip); DeleteFileW(f.c_str()); DeleteFileW((f + L".txt").c_str()); }   // the clip is gone
-static void moved(const std::wstring& from, const std::wstring& to) { const std::wstring a = fileFor(from), b = fileFor(to); if (a != b && MoveFileExW(a.c_str(), b.c_str(), MOVEFILE_REPLACE_EXISTING)) MoveFileExW((a + L".txt").c_str(), (b + L".txt").c_str(), MOVEFILE_REPLACE_EXISTING); }
-static void sweep() {                                      // camera videos whose clip no longer exists anywhere, after the storage limit or a delete outside Nabbed
-  std::set<std::wstring> have; WIN32_FIND_DATAW d, f; const std::wstring root = clipsDir(); HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &d); if (h != INVALID_HANDLE_VALUE) { do { if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || d.cFileName[0] == L'.') continue; HANDLE g = FindFirstFileW((root + L"\\" + d.cFileName + L"\\*.mp4").c_str(), &f); if (g == INVALID_HANDLE_VALUE) continue; do have.insert(f.cFileName); while (FindNextFileW(g, &f)); FindClose(g); } while (FindNextFileW(h, &d)); FindClose(h); }
-  const std::wstring dir = dataDir() + L"\\camera\\"; HANDLE g = FindFirstFileW((dir + L"*.mp4").c_str(), &f); if (g == INVALID_HANDLE_VALUE) return; std::vector<std::wstring> gone; do if (!have.count(f.cFileName)) gone.push_back(f.cFileName); while (FindNextFileW(g, &f)); FindClose(g);
-  for (auto& n : gone) { DeleteFileW((dir + n).c_str()); DeleteFileW((dir + n + L".txt").c_str()); } if (!gone.empty()) logf("camera: removed %zu videos whose clips are gone", gone.size()); }
+static void moved(const std::wstring& from, const std::wstring& to) { const std::wstring a = fileFor(from), b = fileFor(to); if (a == b || !PathFileExistsW(a.c_str())) return; makeDir(b); if (MoveFileExW(a.c_str(), b.c_str(), 0)) MoveFileExW((a + L".txt").c_str(), (b + L".txt").c_str(), 0); else logf("camera: couldn't move a camera video along with its clip"); }
 
 }
