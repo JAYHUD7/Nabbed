@@ -1,4 +1,4 @@
-#include "cut.h"
+#include "../cut.h"
 #include <cstdio>
 using namespace cut; int bad = 0, n = 0; void ok(bool c, const char* w) { n++; if (!c) { bad++; printf("BAD %s\n", w); } }
 int main() {
