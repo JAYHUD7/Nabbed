@@ -1,6 +1,6 @@
 // The pro layout: library on the left, source and timeline viewers in the middle, inspector on the right. Part of library.cpp, inside editor.h.
 static View srcV; static double srcIn = -1, srcOut = -1;   // the source viewer: a clip from the library, with in and out marks
-static void loadSource(CP c) { if (!playable(c) || c->kind == store::Shot) return; if (srcV.c == c) return; stopView(srcV); srcV.c = c; srcV.p.reset(new media::Player(c->path, 960, 540, true)); srcV.p->pause(true); srcIn = srcOut = -1; E->reel->play(false); }
+static void loadSource(CP c) { E->showSrc = true; if (!playable(c) || c->kind == store::Shot) return; if (srcV.c == c) return; stopView(srcV); srcV.c = c; srcV.p.reset(new media::Player(c->path, 960, 540, true)); srcV.p->pause(true); srcIn = srcOut = -1; E->reel->play(false); }
 static void closeSource() { stopView(srcV); srcIn = srcOut = -1; }
 // Puts from..to of a clip into the timeline at the playhead (between parts; a part under the line is split first). Text and stickers stay with their moments.
 static void insertClip(CP c, double from, double to) {
