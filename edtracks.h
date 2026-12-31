@@ -1,4 +1,6 @@
 // The editor's layers and sound tracks: adding them, and the panels that change them, with keyframes. Part of library.cpp, inside editor.h.
+static const wchar_t* const kEnterShown[] = {L"Cut", L"Dip to black", L"Flash", L"Zoom in", L"Slide", L"Spin"};
+static const wchar_t* const kEnterAbout[] = {L"Straight cut, no transition.", L"Fades out to black and back in.", L"A white flash on the cut.", L"Punches in to the next clip.", L"Slides the next clip in.", L"Spins into the next clip."};
 static int fileOf(CP c) {                                  // the clip's place in the edit's file list, adding it the first time
   for (size_t i = 0; i < E->p.files.size(); i++) if (E->p.files[i] == c->path) return int(i); std::shared_ptr<Film> f = film(c->path); if (!f) return -1; const int s = int(E->p.files.size()); while (E->films.size() > E->p.files.size()) { if (E->films.back() != f) E->films.back()->stop = true; E->films.pop_back(); } E->p.files.push_back(c->path); E->films.push_back(f); for (auto* h : {&E->undo, &E->redo}) for (auto& u : *h) if (u.files.size() < E->p.files.size()) u.files = E->p.files; return s; }
 enum { PipCorner, OnTop, CamTop, kLayerStyles };
@@ -48,13 +50,13 @@ static void drawTrackTab(float x, float y, float w) {
   float bx = x; bx += button(L"Duplicate", bx, y, 38, 1, [n]{ mark(); auto c = E->p.sounds[n]; c.at = c.end(); E->p.sounds.push_back(c); touch(); chooseTrack(int(E->p.sounds.size()) - 1); }, 18, 13) + 8; button(L"Delete", bx, y, 38, 0, [n]{ mark(); E->p.sounds.erase(E->p.sounds.begin() + n); E->tr = -1; E->tab = 3; touch(); }, 18, 13); }
 
 // The Clips panel: every clip you have, to build a montage. Click to pick several, then add them in order; the + adds one straight away.
-static std::vector<std::wstring> picked; static int clipsShow = 0;   // 0 this game, 1 every game, 2 favorites
+static void loadSource(CP c); static std::vector<std::wstring> picked; static int clipsShow = 0;   // 0 this game, 1 every game, 2 favorites
 static void drawClipsTab(float x, float y, float w) {
   y += seg(x, y, w, {L"This game", L"All games", L"Favorites"}, clipsShow, 7300, [](int i) { clipsShow = i; E->scroll = 0; }) + 12;
   std::vector<CP> v; for (auto& c : clips) { if (!playable(c)) continue; if (clipsShow == 0 && c->game != E->c->game) continue; if (clipsShow == 2 && !c->star) continue; v.push_back(c); if (v.size() >= 300) break; }
   picked.erase(std::remove_if(picked.begin(), picked.end(), [&](const std::wstring& s) { for (auto& c : v) if (c->path == s) return false; return true; }), picked.end());
   if (!picked.empty()) { float bx = x; bx += button(L"Add " + std::to_wstring(picked.size()) + (picked.size() == 1 ? L" clip" : L" clips") + L" to the end", bx, y, 38, 2, [v]{ std::vector<CP> go; for (auto& c : v) if (std::find(picked.begin(), picked.end(), c->path) != picked.end()) go.push_back(c); std::sort(go.begin(), go.end(), [](const CP& a, const CP& b) { return CompareFileTime(&a->ft, &b->ft) < 0; }); for (auto& c : go) addClip(c); picked.clear(); say(L"Added to the end. Drag them on the timeline to change the order."); }, 18, 13) + 8; button(L"Clear", bx, y, 38, 0, []{ picked.clear(); }, 16, 13); y += 50; }
-  else { text(v.empty() ? L"No clips here yet." : L"Pick clips for a montage, or press + to add one.", rc(x, y, w, 20), 12, Dim); y += 30; }
+  else { text(v.empty() ? L"No clips here yet." : L"Click a clip to look at it. Tick several to add them all.", rc(x, y, w, 20), 12, Dim); y += 30; }
   const float gap = 10, cw = (w - gap) / 2, ch = cw * 9 / 16, rh = ch + 44;
   for (size_t i = 0; i < v.size(); i++) { const float a = x + (i % 2) * (cw + gap), b = y + (i / 2) * rh; if (b > E->panelEnd + 40) break; if (b + rh < 0) continue; CP c = v[i]; RF t = rc(a, b, cw, ch); const bool o = in(t), on = std::find(picked.begin(), picked.end(), c->path) != picked.end(); bool used = false; for (auto& f : E->p.files) used |= f == c->path;
     fill(t, Card, 1, 8); if (auto* m = bitmap(c)) picture(m, t, 8); edge(t, on ? Hot : o ? 0xFFFFFF : 0xFFFFFF, on ? 1 : o ? .5f : .08f, 8, on ? 2.5f : 1);
@@ -62,5 +64,6 @@ static void drawClipsTab(float x, float y, float w) {
     if (used) { fill(rc(a + cw - 62, b + ch - 24, 56, 18), 0x000000, .6f, 9); text(L"In edit", rc(a + cw - 62, b + ch - 24, 56, 18), 10, Ink, 600, 1); }
     { wchar_t d[20]; swprintf(d, 20, L"%d:%02d", int(c->secs + .5f) / 60, int(c->secs + .5f) % 60); fill(rc(a + 6, b + ch - 24, 38, 18), 0x000000, .6f, 9); text(d, rc(a + 6, b + ch - 24, 38, 18), 10, Ink, 600, 1); }
     const std::wstring tag = tagOf(*c); text(tag.empty() ? c->game : tag, rc(a + 2, b + ch + 4, cw - 4, 18), 12, Ink, 600); text(when(c->ft), rc(a + 2, b + ch + 21, cw - 4, 16), 11, Dim);
-    hit(t, [c]{ auto it = std::find(picked.begin(), picked.end(), c->path); if (it != picked.end()) picked.erase(it); else picked.push_back(c->path); });
+    hit(t, [c]{ loadSource(c); }); hint(t, L"Open in the source viewer");
+    { RF q = rc(a + 6, b + 6, 22, 22); if (!on && o) { fill(q, 0x000000, .5f, 11); edge(q, 0xFFFFFF, .8f, 11, 1.5f); } if (on || o) hit(q, [c]{ auto it = std::find(picked.begin(), picked.end(), c->path); if (it != picked.end()) picked.erase(it); else picked.push_back(c->path); }); if (o && !on) hint(q, L"Pick it for a montage"); }
     if (o) { RF p = rc(a + cw - 34, b + 6, 28, 28); fill(p, 0x000000, .65f, 14); icon(IPlus, a + cw - 27, b + 13, 14, Ink); hit(p, [c]{ addClip(c); say(L"Added to the end."); }); hint(p, L"Add to the end now"); } } }
