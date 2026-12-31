@@ -8,7 +8,7 @@ if not exist out\com.nabbed.clips.streamDeckPlugin echo dev> out\com.nabbed.clip
 rem Needs Git for Windows, CMake and Ninja the first time
 "%ProgramFiles%\Git\bin\bash.exe" rtc/get.sh out/rtc-msvc || exit /b 1
 set N=%*
-if "%N%"=="" set N=engine media ui library ocr feeds setup phone store share talk
+if "%N%"=="" set N=engine media ui library ocr feeds setup phone store share talk ai
 set S=
 for %%f in (%N%) do call set S=%%S%% %%f.cpp
 cl /nologo /c /MP /std:c++17 /O1 /EHsc /utf-8 /W1 /DUNICODE /DNOMINMAX /wd4005 /DNABBED_DEVBUILD /DRTC_STATIC /Iout\rtc-src\ldc\include /Iout\rtc-src\mbed\include /FI dev\msvc.h /Foout\dev\ %S% || exit /b 1
