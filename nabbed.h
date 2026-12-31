@@ -118,7 +118,7 @@ struct Probe { int w = 0, h = 0; double fps = 60, secs = 0; }; Probe probe(const
 struct Frame { std::vector<uint8_t> px; int w = 0, h = 0, part = 0; double at = 0, T = 0; uint64_t id = 0; std::vector<std::shared_ptr<Frame>> lay; };   // at: time in the clip. T: time in the edit
 struct Reel { Reel(const cut::Project&, std::shared_ptr<Bank>, int boxW, int boxH); ~Reel(); void set(const cut::Project&); void seek(double); void play(bool); bool playing(); double pos(); bool shot(std::shared_ptr<Frame>& now, std::shared_ptr<Frame>& next); std::atomic<bool> failed{false}; struct I; I* i; };
 bool study(const std::wstring& file, const std::vector<Rule>& rules, scan::Signs& out, std::atomic<int>* percent, std::atomic<bool>* stop, Bank* bank = nullptr, const feed::Area* area = nullptr, const std::wstring& me = L"");   // area: where the kill feed is. Watches and listens to a whole clip
-bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop);
+bool build(const cut::Project&, const std::wstring& out, std::atomic<int>* percent, std::atomic<bool>* stop); extern std::atomic<int> builtOn;   // the last edit: 1 made on the graphics card, 2 on the processor
 void play(const engine::Snap&, HWND w, std::atomic<bool>& quit, std::function<void(const uint8_t*, int, int)> frame, int fw, int fh);
 }
 extern HWND hMain;
