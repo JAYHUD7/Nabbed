@@ -61,8 +61,8 @@ static float clipVideo(float x, float y, float w) {          // returns where th
   insHead(L"Cropping", x, y, w, q->crop[0] || q->crop[1] || q->crop[2] || q->crop[3], []{ if (auto* q = insPart()) for (auto& c : q->crop) c = 0; });
   insRow(L"Crop Left", x, y, w, PF(crop[0]), 0, .95f, .002f, px(pw), 0); y += 30; insRow(L"Crop Right", x, y, w, PF(crop[1]), 0, .95f, .002f, px(pw), 0); y += 30;
   insRow(L"Crop Top", x, y, w, PF(crop[2]), 0, .95f, .002f, px(ph), 0); y += 30; insRow(L"Crop Bottom", x, y, w, PF(crop[3]), 0, .95f, .002f, px(ph), 0); y += 30;
-  insHead(L"Composite", x, y, w, q->opd != 0, []{ if (auto* q = insPart()) q->opd = 0; });
-  insRow(L"Opacity", x, y, w, PF(opd), -1, 0, .004f, fmt(L"%.2f", 100, 1), 0); y += 30;
+  insHead(L"Composite", x, y, w, q->opd != 0 || !q->ko.k.empty(), []{ if (auto* q = insPart()) { q->opd = 0; q->ko = cut::Curve(); } });
+  insRow(L"Opacity", x, y, w - 22, KG(&cut::Part::opd, &cut::Part::ko), KS(&cut::Part::opd, &cut::Part::ko), -1, 0, .004f, fmt(L"%.2f", 100, 1), 0); keyDia(x + w - 16, y, {&cut::Part::ko}, {&cut::Part::opd}); y += 30;
   insHead(L"Speed Change", x, y, w, q->speed != 1, []{ if (auto* q = insPart()) { const cut::Project old = E->p; q->speed = 1; E->p.follow(old); } });
   insRow(L"Speed %", x, y, w, []{ auto* q = insPart(); return q ? float(q->speed) : 1.f; }, [](float v) { if (auto* q = insPart()) { const cut::Project old = E->p; q->speed = std::clamp(double(v), .1, 16.); E->p.follow(old); } }, .1f, 4, .005f, fmt(L"%.2f", 100), 1); y += 30;
   { wchar_t b[48]; swprintf(b, 48, L"Duration  %s", tcode(q->len()).substr(3).c_str()); Raw keep; text(b, rc(x, y, w, 22), 11, Mute, 500); } y += 26;
