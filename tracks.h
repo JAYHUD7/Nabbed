@@ -33,15 +33,17 @@ struct Speed {
 
 struct Color {                                             // plain colour fixes on top of the look (tone). 0 means unchanged
   float exposure = 0, contrast = 0, saturation = 0, temperature = 0, tint = 0, highlights = 0, shadows = 0, vignette = 0;
-  float lift[4] = {}, gamma[4] = {}, gain[4] = {}, offset[4] = {}; std::vector<float> curve[4];   // wheels: red, green, blue, then all three. curves: all, red, green, blue as x y pairs between 0 and 1
+  float lift[4] = {}, gamma[4] = {}, gain[4] = {}, offset[4] = {}; std::vector<float> curve[4]; float mix[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};   // mix: the RGB mixer, each output channel out of red, green, blue. wheels: red, green, blue, then all three. curves: all, red, green, blue as x y pairs between 0 and 1
   bool primaries() const { for (int i = 0; i < 4; i++) if (lift[i] || gamma[i] || gain[i] || offset[i] || !curve[i].empty()) return true; return false; }
-  bool plain() const { return !exposure && !contrast && !saturation && !temperature && !tint && !highlights && !shadows && !vignette && !primaries(); }
+  bool mixed() const { for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) if (std::fabs(mix[r][k] - (r == k ? 1.f : 0.f)) > 1e-5f) return true; return false; }
+  bool plain() const { return !mixed() && !exposure && !contrast && !saturation && !temperature && !tint && !highlights && !shadows && !vignette && !primaries(); }
 };
 // 3x4 colour matrix the renderer applies per pixel, from the fixes that are straight lines. Highlights, shadows and vignette are curves, done in the shader.
 inline void colorMatrix(const Color& c, float m[3][4]) {
   const float gain = std::pow(2.f, c.exposure), con = 1 + c.contrast, sat = 1 + c.saturation; const float lr = .2126f, lg = .7152f, lb = .0722f;
   const float wr = 1 + c.temperature * .12f + c.tint * .04f, wg = 1 - c.tint * .08f, wb = 1 - c.temperature * .12f + c.tint * .04f; const float w[3] = {wr, wg, wb};
-  for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) { const float lum = k == 0 ? lr : k == 1 ? lg : lb; m[r][k] = ((1 - sat) * lum + (r == k ? sat : 0)) * con * gain * w[r]; } m[r][3] = (1 - con) * .5f; } }
+  for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) { const float lum = k == 0 ? lr : k == 1 ? lg : lb; m[r][k] = ((1 - sat) * lum + (r == k ? sat : 0)) * con * gain * w[r]; } m[r][3] = (1 - con) * .5f; }
+  if (c.mixed()) { float o[3][4]; for (int r = 0; r < 3; r++) for (int k = 0; k < 4; k++) { float v = 0; for (int j = 0; j < 3; j++) v += c.mix[r][j] * m[j][k]; o[r][k] = v; } for (int r = 0; r < 3; r++) for (int k = 0; k < 4; k++) m[r][k] = o[r][k]; } }
 
 enum { Normal, Screen, Add, Multiply, Overlay, kBlends };
 struct Crop { float l = 0, t = 0, r = 0, b = 0; bool none() const { return !l && !t && !r && !b; } };   // share cut off each side
