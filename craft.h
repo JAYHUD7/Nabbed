@@ -11,15 +11,15 @@ struct Knobs {
   int slow = 1, zoom = 0;                                    // 0 none, 1 the last kill, 2 every kill
   double slowSpeed = .4, zoomBy = 1.3; std::string hook, extra;   // extra: captions, tone, shape, split and volumes, passed through as JSON
 };
-inline bool killish(const std::string& k) { return k == "kill" || k == "multikill" || k == "headshot" || k == "clutch"; }
+inline bool killish(const std::string& k) { return k == "kill" || k == "multikill" || k == "headshot"; }
 // Puts the kill feed's kills and deaths together with what the AI saw. The feed wins: a kill the AI thinks it saw is dropped when the feed found kills and this isn't one of them.
 inline std::vector<Moment> merge(const std::vector<double>& kills, const std::vector<double>& deaths, std::vector<Moment> seen, double secs) {
   std::vector<Moment> v; for (double t : kills) v.push_back({t, "kill", "", true}); for (double t : deaths) v.push_back({t, "death", "", true});
   std::sort(seen.begin(), seen.end(), [](const Moment& a, const Moment& b) { return a.t < b.t; });
   for (auto& e : seen) { if (!(e.t >= 0 && e.t <= secs + .5) || e.kind == "dull" || e.kind == "other") continue; Moment* close = nullptr; for (auto& x : v) if (std::fabs(x.t - e.t) < (killish(e.kind) && killish(x.kind) ? 1.2 : e.kind == x.kind ? 2.0 : 0) ) close = &x;
     if (close) { if (close->note.empty()) close->note = e.note; if (e.kind == "multikill" || e.kind == "headshot") close->kind = close->sure ? close->kind : e.kind; continue; }
-    if (killish(e.kind) && !kills.empty()) continue; if (e.kind == "death" && !deaths.empty()) continue; v.push_back(e); }
-  std::sort(v.begin(), v.end(), [](const Moment& a, const Moment& b) { return a.t < b.t; }); if (v.size() > 40) v.resize(40); return v; }
+    if (killish(e.kind) && !kills.empty()) continue; if (killish(e.kind) && !v.empty() && killish(v.back().kind) && !v.back().sure && e.t - v.back().t < 1.6) { if (e.kind != "kill") v.back().kind = e.kind; continue; } if (e.kind == "death" && !deaths.empty()) continue; v.push_back(e); }   // a kill right after an unsure kill is the same popup seen again
+  std::sort(v.begin(), v.end(), [](const Moment& a, const Moment& b) { return a.t < b.t; }); if (v.size() > 120) v.resize(120); return v; }
 inline std::string list(const std::vector<Moment>& v) {      // for the AI: numbered, so it can point at them
   std::string o; char b[80]; int k = 0; for (size_t i = 0; i < v.size(); i++) { if (killish(v[i].kind)) k++; std::snprintf(b, 80, "#%d at %.1f s: %s", int(i), v[i].t, v[i].kind.c_str()); o += b; if (killish(v[i].kind)) o += " (kill " + std::to_string(k) + ")"; if (!v[i].note.empty()) o += " - " + v[i].note; o += v[i].sure ? " [kill feed]\n" : "\n"; } return o.empty() ? "(nothing found)\n" : o; }
 
@@ -31,10 +31,12 @@ inline Cut build(const std::vector<Moment>& v, double secs, const Knobs& k) {
     if (!k.pick.empty()) { for (int i : k.pick) if (ok(i)) at.push_back(v[i].t); }
     else if (ok(k.start) || ok(k.end)) { const double a = ok(k.start) ? v[k.start].t : 0, z = ok(k.end) ? v[k.end].t : 1e9; for (auto& m : v) if (killish(m.kind) && m.t >= a - .01 && m.t <= z + .01) at.push_back(m.t); if (ok(k.start)) at.push_back(a); if (ok(k.end)) at.push_back(z); }
     else {                                                    // the best run of kills: most kills, close together, later ones win a tie
-      std::vector<const Moment*> ks; for (auto& m : v) if (killish(m.kind)) ks.push_back(&m); double best = -1; size_t bi = 0, bj = 0;
-      for (size_t i = 0; i < ks.size();) { size_t j = i; while (j + 1 < ks.size() && ks[j + 1]->t - ks[j]->t <= 8) j++; double s = 0; for (size_t q = i; q <= j; q++) s += 1 + (ks[q]->kind != "kill" ? .5 : 0) + (ks[q]->sure ? .2 : 0); if (s >= best) best = s, bi = i, bj = j; i = j + 1; }
-      if (best > 0) for (size_t q = bi; q <= bj; q++) at.push_back(ks[q]->t);
-      else for (auto& m : v) if (m.kind == "funny" || m.kind == "clutch") at.push_back(m.t); } }
+      std::vector<const Moment*> ks; for (auto& m : v) if (killish(m.kind)) ks.push_back(&m); struct Run { size_t i, j; double s; }; std::vector<Run> runs;
+      for (size_t i = 0; i < ks.size();) { size_t j = i; while (j + 1 < ks.size() && ks[j + 1]->t - ks[j]->t <= 8) j++; double s = 0; for (size_t q = i; q <= j; q++) s += 1 + (ks[q]->kind != "kill" ? .5 : 0) + (ks[q]->sure ? .2 : 0); runs.push_back({i, j, s}); i = j + 1; }
+      std::vector<Run> use; if (!runs.empty()) { Run best = runs[0]; for (auto& r : runs) if (r.s >= best.s) best = r; if (secs > 75) { for (auto& r : runs) if (r.s >= 1.9 || (r.i == best.i)) use.push_back(r); } else use.push_back(best); }   // a long clip becomes a montage of every run of two or more kills
+      const double most = k.length > 0 ? k.length : 60; auto span = [&](const Run& r) { return ks[r.j]->t - ks[r.i]->t + 3.5; }; for (;;) { double t = 0; for (auto& r : use) t += span(r); if (t <= most || use.size() < 2) break; size_t lo = 0; for (size_t q = 1; q < use.size(); q++) if (use[q].s < use[lo].s) lo = q; use.erase(use.begin() + lo); }   // too long: drop the weakest runs
+      for (auto& r : use) for (size_t q = r.i; q <= r.j; q++) at.push_back(ks[q]->t);
+      if (use.empty()) for (auto& m : v) if (m.kind == "funny" || m.kind == "clutch") at.push_back(m.t); } }
   std::sort(at.begin(), at.end()); at.erase(std::unique(at.begin(), at.end(), [](double a, double b) { return std::fabs(a - b) < .3; }), at.end());
   for (double t : at) for (auto& m : v) if (std::fabs(m.t - t) < .05 && killish(m.kind)) { kills.push_back(t); break; }
   std::vector<std::pair<double, double>> r; const double least = std::min(6., secs);
@@ -70,8 +72,8 @@ static const char* const kLengths[] = {"fit", "10", "15", "20", "30", "60"}; sta
 static const char* const kAmount[] = {"none", "last kill", "every kill"}; static const char* const kSpeeds[] = {"0.25", "0.4", "0.6"};
 inline std::string schema() {
   auto e = [](const char* const* v, int n) { std::string o = "{\"type\":\"string\",\"enum\":["; for (int i = 0; i < n; i++) o += (i ? ",\"" : "\"") + std::string(v[i]) + "\""; return o + "]}"; };
-  const std::string id = "{\"type\":\"integer\",\"minimum\":-1,\"maximum\":39}", yes = "{\"type\":\"boolean\"}";
-  return "{\"type\":\"object\",\"properties\":{\"think\":{\"type\":\"string\",\"maxLength\":900},\"moments\":{\"type\":\"array\",\"maxItems\":12,\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":39}},\"start_at\":" + id + ",\"end_at\":" + id +
+  const std::string id = "{\"type\":\"integer\",\"minimum\":-1,\"maximum\":119}", yes = "{\"type\":\"boolean\"}";
+  return "{\"type\":\"object\",\"properties\":{\"think\":{\"type\":\"string\",\"maxLength\":900},\"moments\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":119}},\"start_at\":" + id + ",\"end_at\":" + id +
     ",\"lead_in\":{\"type\":\"number\",\"minimum\":0,\"maximum\":8},\"after\":{\"type\":\"number\",\"minimum\":0,\"maximum\":5},\"longest\":" + e(kLengths, 6) + ",\"whole_clip\":" + yes + ",\"cut_slow_parts\":" + yes + ",\"show_death\":" + yes +
     ",\"slow_mo\":" + e(kAmount, 3) + ",\"slow_speed\":" + e(kSpeeds, 3) + ",\"zoom\":" + e(kAmount, 3) + ",\"zoom_amount\":{\"type\":\"number\",\"minimum\":1.1,\"maximum\":2},\"title\":{\"type\":\"string\",\"maxLength\":40},\"fade_out\":" + yes +
     ",\"tone\":" + e(ask::kToneNames, cut::kTones) + ",\"shape\":" + e(ask::kShapeNames, 3) + ",\"split\":" + yes + ",\"music_volume\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1.5},\"game_volume\":{\"type\":\"number\",\"minimum\":0,\"maximum\":2}},"
@@ -96,7 +98,7 @@ inline bool read(const std::string& json, Knobs& k) {        // false when it is
   auto numOf = [&](const char* key, double& v) { const ask::J* x = j.get(key); if (x && x->kind == ask::J::Num) v = x->n; };
   auto flag = [&](const char* key, bool& v) { const ask::J* x = j.get(key); if (x && x->kind == ask::J::Bool) v = x->b; };
   auto pickOf = [&](const char* key, const char* const* names, int count, int& v) { const ask::J* x = j.get(key); if (x && x->kind == ask::J::Str) for (int i = 0; i < count; i++) if (x->s == names[i]) v = i; };
-  if (const ask::J* m = j.get("moments"); m && m->kind == ask::J::List) { n.pick.clear(); for (auto& x : m->a) if (x.kind == ask::J::Num && n.pick.size() < 12) n.pick.push_back(int(x.n)); }
+  if (const ask::J* m = j.get("moments"); m && m->kind == ask::J::List) { n.pick.clear(); for (auto& x : m->a) if (x.kind == ask::J::Num && n.pick.size() < 30) n.pick.push_back(int(x.n)); }
   double d; d = n.start; numOf("start_at", d); n.start = int(d); d = n.end; numOf("end_at", d); n.end = int(d); numOf("lead_in", n.lead); numOf("after", n.tail); n.lead = std::clamp(n.lead, 0., 8.); n.tail = std::clamp(n.tail, 0., 5.);
   int L = -1; pickOf("longest", kLengths, 6, L); if (L >= 0) n.length = kLengthSecs[L]; flag("whole_clip", n.whole); flag("cut_slow_parts", n.gaps); flag("show_death", n.death); flag("fade_out", n.fade);
   pickOf("slow_mo", kAmount, 3, n.slow); pickOf("zoom", kAmount, 3, n.zoom); int sp = -1; pickOf("slow_speed", kSpeeds, 3, sp); if (sp >= 0) n.slowSpeed = sp == 0 ? .25 : sp == 1 ? .4 : .6; numOf("zoom_amount", n.zoomBy); n.zoomBy = std::clamp(n.zoomBy, 1.25, 2.);   // under 1.25 nobody notices it
