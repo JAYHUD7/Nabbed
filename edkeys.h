@@ -47,7 +47,8 @@ static void fitToFill() { if (!srcV.c) { say(L"Open a clip in the Source viewer 
 // Alt+V: the copied clip's look, sound and speed onto the clip under the playhead
 static void pasteAttributes() { if (clipboard.empty() || E->p.parts.empty()) { say(L"Copy a clip first (Ctrl+C)."); return; } const int n = here(); if (E->p.parts[n].gap) return; mark(); const auto& c = clipboard[0]; auto& q = E->p.parts[n]; q.color = c.color; q.nodes = c.nodes; q.vol = c.vol; q.effect = c.effect; q.tint = c.tint; touch(); say(L"Pasted the colour, volume and effect."); }
 
-static bool resolveKey(UINT k, bool ctl, bool shf, bool alt) {   // true when the key was one of these
+static bool fusionKey(UINT k, bool ctl, bool shf);
+static bool resolveKey(UINT k, bool ctl, bool shf, bool alt) { if (fusionKey(k, ctl, shf)) return true;   // true when the key was one of these
   const double T = E->reel->pos();
   if (E->tab == 4 && ctl && !alt && (k == 'C' || k == 'V')) { const int h = here(); if (!gradable(h)) return true; if (k == 'C') { copiedC = E->p.parts[h].color; copiedN = E->p.parts[h].nodes; copied = true; say(L"Grade copied. Ctrl+V pastes it on another clip"); } else if (copied) { mark(); E->p.parts[h].color = copiedC; E->p.parts[h].nodes = copiedN; colNode = 0; touch(); say(L"Grade pasted"); } return true; }   // the Color page copies grades, not clips
   if (k == 'J' && !ctl) { keyJ(); return true; } if (k == 'L' && !ctl) { keyL(); return true; } if (k == 'K' && !ctl) { E->shut = 0; E->reel->play(false); return true; }
