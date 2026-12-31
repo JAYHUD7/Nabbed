@@ -33,21 +33,29 @@ static void flipBtn(const wchar_t* s, float x, float y, float w, bool on, std::f
 
 #define PF(field) [](){ auto* q = insPart(); return q ? q->field : 0.f; }, [](float v) { if (auto* q = insPart()) q->field = v; }
 
+static double partT(const cut::Part* q) { const int i = int(q - E->p.parts.data()); return E->reel->pos() - E->p.start(i); }   // the playhead in seconds from this clip's start
+static Getf KG(float cut::Part::* f, cut::Curve cut::Part::* c) { return [f, c]{ auto* q = insPart(); if (!q) return 0.f; return (q->*c).k.empty() ? q->*f : (q->*c).at(partT(q)); }; }
+static Setf KS(float cut::Part::* f, cut::Curve cut::Part::* c, float cut::Part::* f2 = nullptr) { return [f, c, f2](float v) { auto* q = insPart(); if (!q) return; if (!(q->*c).k.empty()) (q->*c).set(partT(q), v); q->*f = v; if (f2) q->*f2 = v; }; }
+static void keyDia(float x, float y, std::vector<cut::Curve cut::Part::*> cs, std::vector<float cut::Part::*> fs) {   // Resolve's keyframe diamond at the end of a row: filled when there is a key at the playhead
+  cut::Part* q = insPart(); if (!q) return; const double t = partT(q); bool here = false, any = false; for (auto c : cs) { for (auto& k : (q->*c).k) if (std::fabs(k.t - t) < .02) here = true; any |= !(q->*c).k.empty(); }
+  RF d = rc(x, y + 4, 16, 16); const bool o = in(d); const float cx = x + 8, cy = y + 12; poly({{cx, cy - 6}, {cx + 6, cy}, {cx, cy + 6}, {cx - 6, cy}}, here ? Accent : o ? 0xFFFFFF : any ? 0xB0B0B8 : 0x6A6A72); if (!here) poly({{cx, cy - 4}, {cx + 4, cy}, {cx, cy + 4}, {cx - 4, cy}}, 0x1C1C20);
+  hit(d, [cs, fs, here]{ auto* q = insPart(); if (!q) return; const double t = partT(q); mark(); for (size_t i = 0; i < cs.size(); i++) { cut::Curve& c = q->*cs[i]; if (here) { for (auto& k : c.k) if (std::fabs(k.t - t) < .02) { c.drop(k.t); break; } if (c.k.empty()) q->*fs[i] = c.base; } else { const float v = c.k.empty() ? q->*fs[i] : c.at(t); c.set(t, v); } } touch(); });
+  hint(d, here ? L"Remove the keyframe here" : any ? L"Add a keyframe here" : L"Keyframe: the value can change over time"); }
 static void sizingPanel(RF r, int) {   // Resolve's Sizing palette on the Color page: the same transform as the Edit page's Inspector
   const float x = r.left + 10, w = std::min(460.f, r.right - r.left - 20); float y = r.top + 34;
-  insRow(L"Zoom", x, y, w, []{ auto* q = insPart(); return q ? q->zx : 0.f; }, [](float v) { if (auto* q = insPart()) q->zx = q->zy = v; }, -.99f, 9, .005f, fmt(L"%.3f", 1, 1), 0); y += 30;
-  insRow(L"Pan", x, y, w, PF(px), -3, 3, .002f, fmt(L"%.0f", 1080), 0); y += 30;
-  insRow(L"Tilt", x, y, w, PF(py), -3, 3, .002f, fmt(L"%.0f", 1080), 0); y += 30;
-  insRow(L"Rotate", x, y, w, PF(rot), -180, 180, .2f, fmt(L"%.1f\u00B0"), 0); y += 36;
+  insRow(L"Zoom", x, y, w - 22, KG(&cut::Part::zx, &cut::Part::kz), KS(&cut::Part::zx, &cut::Part::kz, &cut::Part::zy), -.99f, 9, .005f, fmt(L"%.3f", 1, 1), 0); keyDia(x + w - 16, y, {&cut::Part::kz}, {&cut::Part::zx}); y += 30;
+  insRow(L"Pan", x, y, w - 22, KG(&cut::Part::px, &cut::Part::kx), KS(&cut::Part::px, &cut::Part::kx), -3, 3, .002f, fmt(L"%.0f", 1080), 0); keyDia(x + w - 16, y, {&cut::Part::kx}, {&cut::Part::px}); y += 30;
+  insRow(L"Tilt", x, y, w - 22, KG(&cut::Part::py, &cut::Part::ky), KS(&cut::Part::py, &cut::Part::ky), -3, 3, .002f, fmt(L"%.0f", 1080), 0); keyDia(x + w - 16, y, {&cut::Part::ky}, {&cut::Part::py}); y += 30;
+  insRow(L"Rotate", x, y, w - 22, KG(&cut::Part::rot, &cut::Part::kr), KS(&cut::Part::rot, &cut::Part::kr), -180, 180, .2f, fmt(L"%.1f\u00B0"), 0); keyDia(x + w - 16, y, {&cut::Part::kr}, {&cut::Part::rot}); y += 36;
   { Raw keep; wrap(L"Double-click a name to reset it. These are the clip's Transform settings, shared with the Edit page.", rc(x, y, r.right - r.left - 20, 34), 11, Mute, 500); } }
 static float clipVideo(float x, float y, float w) {          // returns where the next thing goes
   cut::Part* q = insPart(); if (!q) { text(L"Put the playhead on a clip to change it here.", rc(x, y, w, 20), 11, Mute); return y + 30; }
   static bool zlink = true;
-  insHead(L"Transform", x, y, w, q->zx || q->zy || q->px || q->py || q->rot || q->fh || q->fv, []{ if (auto* q = insPart()) { q->zx = q->zy = q->px = q->py = q->rot = 0; q->fh = q->fv = false; } });
-  insPair(L"Zoom", x, y, w, []{ auto* q = insPart(); return q ? q->zx : 0.f; }, [](float v) { if (auto* q = insPart()) { q->zx = v; if (zlink) q->zy = v; } }, []{ auto* q = insPart(); return q ? q->zy : 0.f; }, [](float v) { if (auto* q = insPart()) { q->zy = v; if (zlink) q->zx = v; } }, -.99f, 9, .005f, fmt(L"%.3f", 1, 1), 0);
-  { RF r = rc(x + w * .36f - 22, y + 4, 18, 16); icon(ILink, x + w * .36f - 21, y + 4, 15, zlink ? Accent : Mute); hit(r, []{ zlink = !zlink; }); hint(r, zlink ? L"Zoom X and Y move together" : L"Zoom X and Y move apart"); } y += 30;
-  insPair(L"Position", x, y, w, PF(px), PF(py), -3, 3, .002f, fmt(L"%.0f", 1080), 0); y += 30;
-  insRow(L"Rotation Angle", x, y, w, PF(rot), -360, 360, .25f, fmt(L"%.2f"), 0); y += 30;
+  insHead(L"Transform", x, y, w, q->keyed() || q->zx || q->zy || q->px || q->py || q->rot || q->fh || q->fv, []{ if (auto* q = insPart()) { q->zx = q->zy = q->px = q->py = q->rot = 0; q->fh = q->fv = false; q->kz = q->kx = q->ky = q->kr = cut::Curve(); } });
+  insPair(L"Zoom", x, y, w - 22, []{ auto* q = insPart(); return !q ? 0.f : q->kz.k.empty() ? q->zx : q->kz.at(partT(q)); }, [](float v) { if (auto* q = insPart()) { if (!q->kz.k.empty()) q->kz.set(partT(q), v); q->zx = v; if (zlink) q->zy = v; } }, []{ auto* q = insPart(); return !q ? 0.f : q->kz.k.empty() ? q->zy : q->kz.at(partT(q)); }, [](float v) { if (auto* q = insPart()) { if (!q->kz.k.empty()) q->kz.set(partT(q), v); q->zy = v; if (zlink) q->zx = v; } }, -.99f, 9, .005f, fmt(L"%.3f", 1, 1), 0); keyDia(x + w - 16, y, {&cut::Part::kz}, {&cut::Part::zx});
+  { RF r = rc(x + (w - 22) * .36f - 22, y + 4, 18, 16); icon(ILink, x + (w - 22) * .36f - 21, y + 4, 15, zlink ? Accent : Mute); hit(r, []{ zlink = !zlink; }); hint(r, zlink ? L"Zoom X and Y move together" : L"Zoom X and Y move apart"); } y += 30;
+  insPair(L"Position", x, y, w - 22, KG(&cut::Part::px, &cut::Part::kx), KS(&cut::Part::px, &cut::Part::kx), KG(&cut::Part::py, &cut::Part::ky), KS(&cut::Part::py, &cut::Part::ky), -3, 3, .002f, fmt(L"%.0f", 1080), 0); keyDia(x + w - 16, y, {&cut::Part::kx, &cut::Part::ky}, {&cut::Part::px, &cut::Part::py}); y += 30;
+  insRow(L"Rotation Angle", x, y, w - 22, KG(&cut::Part::rot, &cut::Part::kr), KS(&cut::Part::rot, &cut::Part::kr), -360, 360, .25f, fmt(L"%.2f"), 0); keyDia(x + w - 16, y, {&cut::Part::kr}, {&cut::Part::rot}); y += 30;
   { Raw keep; text(L"Flip", rc(x, y, w * .36f, 24), 11, Soft, 500); } { const float bw = (w * .64f - 6) / 2; flipBtn(L"Horizontal", x + w * .36f, y, bw, q->fh, []{ if (auto* q = insPart()) q->fh = !q->fh; }); flipBtn(L"Vertical", x + w * .36f + bw + 6, y, bw, q->fv, []{ if (auto* q = insPart()) q->fv = !q->fv; }); } y += 32;
   const int pw = E->films[q->src]->pb.w, ph = E->films[q->src]->pb.h; auto px = [](int n) { return [n](float v) { wchar_t b[24]; swprintf(b, 24, L"%.0f", v * n); return std::wstring(b); }; };
   insHead(L"Cropping", x, y, w, q->crop[0] || q->crop[1] || q->crop[2] || q->crop[3], []{ if (auto* q = insPart()) for (auto& c : q->crop) c = 0; });
