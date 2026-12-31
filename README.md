@@ -22,7 +22,7 @@ I wanted to make a game clipper that's simple but actually useful. Nabbed is a *
 - **Saves big plays by itself.** There are triggers made for 20 competitive games, and you can add your own words for any other game.
 - **Finds the good parts.** It listens to the sound, watches the motion and reads the words on screen to find the action, then cuts out the waiting around. In Counter-Strike 2 and Call of Duty it reads the kill feed, so it knows which kills are yours. After you play, your best moments are already cut and waiting, plus a highlights reel.
 - **You pick how far it goes.** Tight is only clean cuts, Smooth slows the best moment a little, and Hype adds punch-ins, kill labels and a boom. You can change anything it does.
-- **Has a real editor.** Text, stickers, your own pictures, music and sound effects, each on its own row of the timeline. Shake, glitch, zoom and spin. Split the screen, change the colors, cut on the beat.
+- **Has a real editor.** A layout like the big editors: your clip library on the left, a source viewer to mark in and out, an inspector on the right and a multi-track timeline. Bring in several clips for a montage. Blade, slip and marker tools. Transitions on any cut, including cross dissolve, wipe, push and whip pan. Title templates with their own looks, fonts and animations. Layers, a facecam corner and sound tracks with keyframes. Color correction with a scope, a mixer where music dips when you talk, and export presets for TikTok, YouTube, Discord and GIF.
 - **Trims in seconds.** Cut a piece out of any clip without losing quality, or turn it into a GIF. It can also save a video under 10 MB for Discord.
 - **Keeps clips tidy.** Search, favorites, renaming, and picking many at once to join or delete. Set a storage limit if you want, and the oldest clips go to the Recycle Bin. Favorites always stay.
 - **Works with TikTok.** Finished videos are always H.264, even if you record in AV1.
@@ -139,7 +139,7 @@ The app ends up at `out/Nabbed.exe`. Every release here is built from this code 
 | `scan.h`, `feed.h`, `auto.h` | Finding the best parts of a clip and turning them into an edit |
 | `sfx.h` | The sound effects, made from scratch |
 | `compose.h`, `reel.h` | Drawing, previewing and saving edits |
-| `library.cpp`, `shelf.h`, `pages.h`, `view.h`, `editor.h`, `ready.h`, `theme.h` | Everything you see |
+| `library.cpp`, `shelf.h`, `pages.h`, `view.h`, `editor.h`, `edlayout.h`, `edtracks.h`, `ready.h`, `theme.h` | Everything you see |
 | `talk.h`, `talk.cpp`, `caps/` | Captions, and the small program that listens, built from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | `phone.cpp`, `share.cpp`, `setup.cpp` | Phone transfer, Discord, installing, updates |
 | `rtc/`, `web/` | The direct connection to a phone, built from [libdatachannel](https://github.com/paullouisageneau/libdatachannel), and the page the QR code opens |
