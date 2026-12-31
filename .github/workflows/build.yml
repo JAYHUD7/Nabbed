@@ -16,9 +16,7 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -fsanitize=address,undefined tests/logic.cpp -o logic && ./logic
           g++ -std=c++17 -O2 -fsanitize=address,undefined tests/scan.cpp -o scan && ./scan
-          g++ -std=c++17 -O2 -fsanitize=address,undefined tests/ask.cpp -o ask && ./ask
           g++ -std=c++17 -O2 -fsanitize=address,undefined tests/tracks.cpp -o tracks && ./tracks
-          g++ -std=c++17 -O2 -fsanitize=address,undefined tests/craft.cpp -o craft && ./craft
       - name: Build
         run: NABBED_REPO="$GITHUB_REPOSITORY" bash b.sh
       - uses: actions/upload-artifact@v5

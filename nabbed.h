@@ -53,7 +53,6 @@ struct Settings {
   std::map<std::string, int> tails;                              // by game id: seconds to keep rolling after a moment, instead of tail
   std::wstring sound;                                  // output to record; empty = choose automatically
   std::wstring ignore;                                 // extra exe names, comma separated
-  bool ai = false; int aiNudges = 0;                   // AI editing turned on, and how often the editor has suggested it
   std::wstring cam; int camW = 1920, camH = 1080, camFps = 30;   // webcam: empty = off. Its picture size and speed
 };
 extern Settings cfg; enum { kSave = 1, kReplay, kRecord, kShot, kKeys };
@@ -98,7 +97,6 @@ namespace feeds { void start(); void stop(); std::wstring prepare(int game, bool
 namespace setup { int begin(const wchar_t* cmd); bool install(const wchar_t* args); bool installed(); bool canUpdate(); void check(); void checkNow(); void getUpdate(); bool deck(); bool get(const std::string& url, std::string& out, int64_t most, const std::function<bool(int64_t)>& tick); std::string sha256(const std::string&); extern std::atomic<int> update, percent, asked; extern std::atomic<int64_t> askedAt; extern std::wstring latest; }   // update: 1 ready to get, 2 getting it, 3 failed. asked: 1 asking, 2 got an answer, 3 no answer, 4 nothing released yet
 namespace phone { std::string start(const std::wstring& file); void stop(); extern std::atomic<int> sent; }
 namespace share { std::wstring lock(const std::string& s); std::string unlock(const std::wstring& s); int post(const std::string& to, const std::wstring& file, const std::wstring& name, std::atomic<int>* pc = nullptr); }
-namespace ai { struct Specs { std::wstring gpu; int vendor = 0; double vram = 0, ram = 0, disk = 0; }; struct Pick { bool ok = false; std::wstring label; int64_t bytes = 0; }; Specs specs(); Pick pick(const Specs& s); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); void remove(); bool running(); bool died(); bool startServer(); void stopServer(); bool chat(const std::string& body, std::string& out, DWORD wait); void watch(); }   // AI editing, opt-in: pc counts to 1000
 namespace talk { bool able(); bool ready(); bool install(std::atomic<int>& pc, std::atomic<bool>& stop); bool hear(const std::vector<int16_t>& pcm, std::vector<Word>& out, std::atomic<bool>& stop); }
 namespace ocr { bool ready(); std::wstring read(const std::vector<uint8_t>& gray, int w, int h); std::vector<feed::Word> words(const std::vector<uint8_t>& gray, int w, int h); }
 namespace replay { void toggle(); void dot(int how); std::shared_ptr<engine::Snap> showing(); }
